@@ -218,10 +218,10 @@ export class CsvParserService {
       const headers = header.map(normalizeHeader);
       const loginCount = headers.filter((h) => h === LOGIN_HEADER).length;
       const isMoodle = headers.includes(MOODLE_ID_HEADER) && headers.includes(MOODLE_EMAIL_HEADER);
-      // Prefer exactly one "login" column so a semicolon file whose first cell
-      // contains commas is not mistaken for a comma CSV with duplicate headers.
+      // Prefer exactly one "login" column over Moodle: a semicolon file whose first
+      // cell contains "Numer ID,E-mail,...,notes;login" must not be read as Moodle.
       const score =
-        (loginCount === 1 || isMoodle ? 2000 : loginCount > 0 ? 1000 : 0) + header.length;
+        (loginCount === 1 ? 3000 : isMoodle ? 2000 : loginCount > 0 ? 1000 : 0) + header.length;
 
       if (score > bestScore) {
         bestScore = score;

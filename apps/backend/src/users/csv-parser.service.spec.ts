@@ -276,4 +276,11 @@ describe('CsvParserService', () => {
       errors: [],
     });
   });
+
+  it('prefers a real "login" column over a Moodle-looking comma split of the same header', () => {
+    // Comma parse looks like Moodle (Numer ID, E-mail, …); semicolon parse has one "login".
+    const csv = ['Numer ID,E-mail,notes;login', 'ignored,s999@st.amu.edu.pl,meta;s1'].join('\n');
+
+    expect(service.parseUsersCsv(makeCsvFile(csv)).validLogins).toEqual(['s1']);
+  });
 });
