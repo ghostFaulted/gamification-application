@@ -147,7 +147,7 @@ describe('CsvParserService', () => {
 
   it('rejects CSV without "login" header or with duplicate "login" headers', () => {
     expect(() => service.parseUsersCsv(makeCsvFile('email,name\na@b.pl,Jan\n'))).toThrow(
-      'CSV file is missing required "login" header',
+      'CSV file is missing required "login" header (or the Moodle export columns "Numer ID" and "E-mail")',
     );
 
     expect(() => service.parseUsersCsv(makeCsvFile('login,LOGIN\ns1,s2\n'))).toThrow(
@@ -182,6 +182,86 @@ describe('CsvParserService', () => {
       validLogins: ['s123456', 's654321'],
       invalidRowsCount: 0,
       errors: [],
+    });
+  });
+
+  describe('Moodle grade export', () => {
+    const MOODLE_HEADER =
+      '"Imię","Nazwisko","Numer ID","Instytucja","Wydział","E-mail",' +
+      '"Zadanie: Lab 1 (Punkty)","Suma ocen w kursie (Punkty)","Ostatnio pobrane z tego kursu"';
+
+    it('reads logins from the e-mail local part and ignores points and download columns', () => {
+      const csv = [
+        `\uFEFF${MOODLE_HEADER}`,
+        '"Jan","Kowalski","s500001","UAM","WMiI","s500001@st.amu.edu.pl","4,50","10,00","1795871103"',
+        '"Anna Maria","Nowak, ur. 2004","s500002","UAM","WMiI"," Student2@ST.AMU.EDU.PL ","-","-","-"',
+      ].join('\r\n');
+
+      const result = service.parseUsersCsv(makeCsvFile(csv, 'Oceny.csv'));
+
+      expect(result).toEqual({
+        validLogins: ['s500001', 'student2'],
+        invalidRowsCount: 0,
+        errors: [],
+      });
+    });
+
+    it('reports rows with a missing or unusable e-mail and keeps the valid ones', () => {
+      const csv = [
+        'Imię,Nazwisko,Numer ID,E-mail',
+        'Jan,Kowalski,s500001,s500001@st.amu.edu.pl',
+        'Ola,Brak,s500002,',
+        'Piotr,Bez,s500003,s500003',
+        'Ewa,Zła,s500004,ewa kowalska@st.amu.edu.pl',
+        'Adam,Pusty,s500005,@st.amu.edu.pl',
+      ].join('\n');
+
+      const result = service.parseUsersCsv(makeCsvFile(csv));
+
+      expect(result.validLogins).toEqual(['s500001']);
+      expect(result.errors).toEqual([
+        { row: 3, value: '', reason: 'E-mail is empty' },
+        { row: 4, value: 's500003', reason: 'E-mail is not a valid address' },
+        {
+          row: 5,
+          value: 'ewa kowalska@st.amu.edu.pl',
+          reason: 'Login contains invalid characters',
+        },
+        { row: 6, value: '@st.amu.edu.pl', reason: 'E-mail is not a valid address' },
+      ]);
+    });
+
+    it('matches headers regardless of case, extra spaces and non-breaking spaces', () => {
+      const csv =
+        'imię,NAZWISKO, numer\u00a0id ,e-MAIL\nJan,Kowalski,s500001,s500001@st.amu.edu.pl\n';
+
+      expect(service.parseUsersCsv(makeCsvFile(csv)).validLogins).toEqual(['s500001']);
+    });
+
+    it('uses the "login" column when a file has both formats', () => {
+      const csv = 'login,Numer ID,E-mail\nlecturer1,s500001,s500001@st.amu.edu.pl\n';
+
+      expect(service.parseUsersCsv(makeCsvFile(csv)).validLogins).toEqual(['lecturer1']);
+    });
+
+    it('rejects a file without "login" and without both "Numer ID" and "E-mail"', () => {
+      const message =
+        'CSV file is missing required "login" header (or the Moodle export columns "Numer ID" and "E-mail")';
+
+      expect(() =>
+        service.parseUsersCsv(makeCsvFile('Imię,Nazwisko,Numer ID\nJan,Kowalski,s500001\n')),
+      ).toThrow(message);
+      expect(() =>
+        service.parseUsersCsv(makeCsvFile('Imię,Nazwisko,E-mail\nJan,Kowalski,a@amu.edu.pl\n')),
+      ).toThrow(message);
+    });
+
+    it('rejects duplicate "E-mail" columns', () => {
+      const csv = 'Numer ID,E-mail,E-mail\ns500001,a@amu.edu.pl,b@amu.edu.pl\n';
+
+      expect(() => service.parseUsersCsv(makeCsvFile(csv))).toThrow(
+        'CSV file contains duplicate "Numer ID" or "E-mail" header columns',
+      );
     });
   });
 

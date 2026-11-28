@@ -159,6 +159,21 @@ describe('POST /api/users/import', () => {
     });
   });
 
+  it('imports logins from a Moodle grade export without a "login" column', async () => {
+    const moodle = [
+      '"Imię","Nazwisko","Numer ID","E-mail","Suma ocen w kursie (Punkty)"',
+      '"Jan","Kowalski","s1","s1@st.amu.edu.pl","4,50"',
+      '"Anna","Nowak","s2","","-"',
+    ].join('\n');
+
+    const res = await importAs('lecturer')
+      .attach('file', Buffer.from(moodle), 'Oceny.csv')
+      .expect(200);
+
+    expect(usersRepository.insertedLogins).toEqual(['s1']);
+    expect(res.body.errors).toEqual([{ row: 3, value: '', reason: 'E-mail is empty' }]);
+  });
+
   it('lists logins skipped because they are already in the database or repeated in the file', async () => {
     usersRepository.existingLogins = new Set(['s2']);
 
