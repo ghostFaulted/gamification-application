@@ -283,4 +283,13 @@ describe('CsvParserService', () => {
 
     expect(service.parseUsersCsv(makeCsvFile(csv)).validLogins).toEqual(['s1']);
   });
+
+  it('keeps "login" ahead of Moodle even when the comma parse has many more columns', () => {
+    const extra = Array.from({ length: 1001 }, (_, i) => `notes${i}`).join(',');
+    const csv = [`Numer ID,E-mail,${extra};login`, `ignored,s999@st.amu.edu.pl,${extra};s1`].join(
+      '\n',
+    );
+
+    expect(service.parseUsersCsv(makeCsvFile(csv)).validLogins).toEqual(['s1']);
+  });
 });

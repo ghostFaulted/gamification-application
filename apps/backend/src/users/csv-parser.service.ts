@@ -207,7 +207,9 @@ export class CsvParserService {
   private detectDelimiter(text: string): CsvDelimiter {
     const candidates: CsvDelimiter[] = [',', ';'];
     let bestDelimiter: CsvDelimiter = ',';
-    let bestScore = -1;
+    // Source rank first (login > Moodle > duplicate login > none), column count only ties.
+    let bestSourceRank = -1;
+    let bestColumnCount = -1;
 
     for (const delimiter of candidates) {
       const header = this.parseHeaderWithDelimiter(text, delimiter);
@@ -218,13 +220,14 @@ export class CsvParserService {
       const headers = header.map(normalizeHeader);
       const loginCount = headers.filter((h) => h === LOGIN_HEADER).length;
       const isMoodle = headers.includes(MOODLE_ID_HEADER) && headers.includes(MOODLE_EMAIL_HEADER);
-      // Prefer exactly one "login" column over Moodle: a semicolon file whose first
-      // cell contains "Numer ID,E-mail,...,notes;login" must not be read as Moodle.
-      const score =
-        (loginCount === 1 ? 3000 : isMoodle ? 2000 : loginCount > 0 ? 1000 : 0) + header.length;
+      const sourceRank = loginCount === 1 ? 3 : isMoodle ? 2 : loginCount > 0 ? 1 : 0;
 
-      if (score > bestScore) {
-        bestScore = score;
+      if (
+        sourceRank > bestSourceRank ||
+        (sourceRank === bestSourceRank && header.length > bestColumnCount)
+      ) {
+        bestSourceRank = sourceRank;
+        bestColumnCount = header.length;
         bestDelimiter = delimiter;
       }
     }
