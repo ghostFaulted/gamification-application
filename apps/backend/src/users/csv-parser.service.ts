@@ -23,8 +23,11 @@ export interface ParsedUsersCsvResult {
 type CsvDelimiter = ',' | ';';
 
 /**
- * Where a row's login comes from: the "login" column, or for a Moodle grade export
- * (no "login" column) the local part of "E-mail". Other columns are ignored.
+ * Where a row's login comes from.
+ * - "login" column (USOS-style), or
+ * - Moodle grade export (no "login"): LDAP / users.login = local-part of "E-mail"
+ *   (lowercase). "Numer ID" is required only to recognise the Moodle format; it is not
+ *   used as the login (SCRUM-99). Points columns are ignored.
  */
 type LoginSource = { kind: 'login'; index: number } | { kind: 'moodle-email'; index: number };
 
