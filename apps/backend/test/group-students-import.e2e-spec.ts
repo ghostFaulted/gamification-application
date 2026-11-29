@@ -205,6 +205,20 @@ describe('POST /api/groups/:id/students/import (e2e)', () => {
     });
   });
 
+  it('accepts a Moodle grade export without a "login" column', async () => {
+    const moodle = Buffer.from(
+      [
+        '"Imię","Nazwisko","Numer ID","E-mail","Suma ocen w kursie (Punkty)","Ostatnio pobrane z tego kursu"',
+        '"Jan","Kowalski","s1","s1@st.amu.edu.pl","4,50","1795871103"',
+        '"Anna","Nowak","s2","S2@st.amu.edu.pl","-","-"',
+      ].join('\n'),
+    );
+
+    await importAs(LECTURER_1, 'lecturer').attach('file', moodle, 'Oceny.csv').expect(200);
+
+    expect(repository.importCalls).toEqual([{ groupId: GROUP_ID, logins: ['s1', 's2'] }]);
+  });
+
   it('lets an admin import into any group', async () => {
     await importAs(ADMIN_1, 'admin').attach('file', csv(), 'students.csv').expect(200);
     expect(repository.importCalls).toHaveLength(1);

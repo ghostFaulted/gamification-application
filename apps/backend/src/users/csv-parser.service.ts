@@ -22,6 +22,12 @@ export interface ParsedUsersCsvResult {
 
 type CsvDelimiter = ',' | ';';
 
+/**
+ * Where a row's login comes from: the "login" column, or for a Moodle grade export
+ * (no "login" column) the local part of "E-mail". Other columns are ignored.
+ */
+type LoginSource = { kind: 'login'; index: number } | { kind: 'moodle-email'; index: number };
+
 // A parsed record with `info.lines`: its line in the source file (blank lines included).
 interface CsvRecordWithInfo {
   record: string[];
@@ -35,6 +41,9 @@ const RECORD_DELIMITERS = ['\r\n', '\n', '\r'];
 export const MAX_CSV_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 const MAX_LOGIN_LENGTH = 64;
 const LOGIN_PATTERN = /^[a-z0-9._-]+$/;
+const LOGIN_HEADER = 'login';
+const MOODLE_ID_HEADER = 'numer id';
+const MOODLE_EMAIL_HEADER = 'e-mail';
 const ALLOWED_MIME_TYPES = new Set([
   'text/csv',
   'application/csv',
@@ -42,6 +51,11 @@ const ALLOWED_MIME_TYPES = new Set([
   'application/vnd.ms-excel',
   'application/octet-stream',
 ]);
+
+/** Case-, whitespace- and Unicode-form-insensitive header name ("Numer\u00a0ID" -> "numer id"). */
+function normalizeHeader(header: string): string {
+  return header.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+}
 
 @Injectable()
 export class CsvParserService {
@@ -106,31 +120,28 @@ export class CsvParserService {
       throw new BadRequestException('CSV values must not contain line breaks');
     }
 
-    const headers = records[0].record.map((header) => header.trim().toLowerCase());
-    const loginIndices = headers.reduce<number[]>((acc, header, index) => {
-      if (header === 'login') {
-        acc.push(index);
-      }
-      return acc;
-    }, []);
-
-    if (loginIndices.length === 0) {
-      throw new BadRequestException('CSV file is missing required "login" header');
-    }
-
-    if (loginIndices.length > 1) {
-      throw new BadRequestException('CSV file contains duplicate "login" header columns');
-    }
-
-    const loginColumnIndex = loginIndices[0];
+    const source = this.resolveLoginSource(records[0].record);
     const validLogins: string[] = [];
     const errors: CsvRowError[] = [];
 
     for (let i = 1; i < records.length; i += 1) {
       const { record: row, info } = records[i];
       const rowNumber = info.lines;
-      const rawValue = row[loginColumnIndex] ?? '';
-      const normalized = rawValue.trim().toLowerCase();
+      const rawValue = row[source.index] ?? '';
+      let normalized = rawValue.trim().toLowerCase();
+
+      if (source.kind === 'moodle-email') {
+        if (normalized.length === 0) {
+          errors.push({ row: rowNumber, value: rawValue, reason: 'E-mail is empty' });
+          continue;
+        }
+        const at = normalized.lastIndexOf('@');
+        if (at <= 0 || at === normalized.length - 1) {
+          errors.push({ row: rowNumber, value: rawValue, reason: 'E-mail is not a valid address' });
+          continue;
+        }
+        normalized = normalized.slice(0, at);
+      }
 
       if (normalized.length === 0) {
         errors.push({ row: rowNumber, value: rawValue, reason: 'Login is empty' });
@@ -165,10 +176,40 @@ export class CsvParserService {
     };
   }
 
+  private resolveLoginSource(headerRow: string[]): LoginSource {
+    const headers = headerRow.map(normalizeHeader);
+    const columnsNamed = (name: string) =>
+      headers.flatMap((header, index) => (header === name ? [index] : []));
+
+    const loginIndices = columnsNamed(LOGIN_HEADER);
+    if (loginIndices.length > 1) {
+      throw new BadRequestException('CSV file contains duplicate "login" header columns');
+    }
+    if (loginIndices.length === 1) {
+      return { kind: 'login', index: loginIndices[0] };
+    }
+
+    const idIndices = columnsNamed(MOODLE_ID_HEADER);
+    const emailIndices = columnsNamed(MOODLE_EMAIL_HEADER);
+    if (idIndices.length === 0 || emailIndices.length === 0) {
+      throw new BadRequestException(
+        'CSV file is missing required "login" header (or the Moodle export columns "Numer ID" and "E-mail")',
+      );
+    }
+    if (idIndices.length > 1 || emailIndices.length > 1) {
+      throw new BadRequestException(
+        'CSV file contains duplicate "Numer ID" or "E-mail" header columns',
+      );
+    }
+    return { kind: 'moodle-email', index: emailIndices[0] };
+  }
+
   private detectDelimiter(text: string): CsvDelimiter {
     const candidates: CsvDelimiter[] = [',', ';'];
     let bestDelimiter: CsvDelimiter = ',';
-    let bestScore = -1;
+    // Source rank first (login > Moodle > duplicate login > none), column count only ties.
+    let bestSourceRank = -1;
+    let bestColumnCount = -1;
 
     for (const delimiter of candidates) {
       const header = this.parseHeaderWithDelimiter(text, delimiter);
@@ -176,13 +217,17 @@ export class CsvParserService {
         continue;
       }
 
-      const loginCount = header.filter((h) => h.trim().toLowerCase() === 'login').length;
-      // Prefer exactly one "login" column so a semicolon file whose first cell
-      // contains commas is not mistaken for a comma CSV with duplicate headers.
-      const score = (loginCount === 1 ? 2000 : loginCount > 0 ? 1000 : 0) + header.length;
+      const headers = header.map(normalizeHeader);
+      const loginCount = headers.filter((h) => h === LOGIN_HEADER).length;
+      const isMoodle = headers.includes(MOODLE_ID_HEADER) && headers.includes(MOODLE_EMAIL_HEADER);
+      const sourceRank = loginCount === 1 ? 3 : isMoodle ? 2 : loginCount > 0 ? 1 : 0;
 
-      if (score > bestScore) {
-        bestScore = score;
+      if (
+        sourceRank > bestSourceRank ||
+        (sourceRank === bestSourceRank && header.length > bestColumnCount)
+      ) {
+        bestSourceRank = sourceRank;
+        bestColumnCount = header.length;
         bestDelimiter = delimiter;
       }
     }
