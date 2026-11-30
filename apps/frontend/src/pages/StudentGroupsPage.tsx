@@ -37,20 +37,28 @@ export function StudentGroupsPage() {
   }
 
   const sections = state.status === 'ready' ? groupCatalogByCourse(state.groups) : [];
+  const statusMessage = catalogStatusMessage(state);
 
   return (
     <main className="student-groups">
       <div className="student-groups__header">
         <div>
           <h1 className="student-groups__title">Grupy zajęciowe</h1>
-          {state.status === 'ready' && state.groups.length > 0 && (
-            <p className="student-groups__subtitle">{groupCountLabel(state.groups.length)}</p>
-          )}
+          <p
+            className={
+              state.status === 'ready' && state.groups.length > 0
+                ? 'student-groups__subtitle'
+                : 'student-groups__sr-status'
+            }
+            role="status"
+          >
+            {statusMessage}
+          </p>
         </div>
       </div>
 
       {state.status === 'loading' && (
-        <p className="student-groups__loading" role="status">
+        <p className="student-groups__loading" aria-hidden="true">
           <SpinnerIcon className="student-groups__spinner" />
           Ładowanie grup…
         </p>
@@ -106,6 +114,13 @@ export function StudentGroupsPage() {
       )}
     </main>
   );
+}
+
+function catalogStatusMessage(state: LoadState): string {
+  if (state.status === 'loading') return 'Ładowanie grup…';
+  if (state.status === 'error') return '';
+  if (state.groups.length === 0) return 'Brak grup';
+  return groupCountLabel(state.groups.length);
 }
 
 // Polish plural: 1 grupa, 2–4 grupy (but 12–14 grup), 5+ grup.

@@ -51,8 +51,9 @@ describe('StudentGroupsPage', () => {
     mockApi({ 'GET /api/groups/catalog': [() => jsonResponse(200, [])] });
     renderPage();
 
-    expect(screen.getByText('Ładowanie grup…')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe('Ładowanie grup…');
     expect(await screen.findByRole('heading', { name: 'Brak grup' })).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe('Brak grup');
     expect(screen.getByRole('heading', { level: 1, name: 'Grupy zajęciowe' })).toBeTruthy();
     expect(screen.getByText('Nie utworzono jeszcze żadnych grup zajęciowych.')).toBeTruthy();
     expect(screen.queryByRole('link')).toBeNull();
@@ -63,7 +64,7 @@ describe('StudentGroupsPage', () => {
     mockApi({ 'GET /api/groups/catalog': [() => jsonResponse(200, [po1, po2, bd])] });
     renderPage();
 
-    expect(await screen.findByText('3 grupy zajęciowe')).toBeTruthy();
+    expect((await screen.findByRole('status')).textContent).toBe('3 grupy zajęciowe');
     expect(screen.getByRole('heading', { level: 1, name: 'Grupy zajęciowe' })).toBeTruthy();
 
     const poSection = screen
@@ -102,6 +103,6 @@ describe('StudentGroupsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Spróbuj ponownie' }));
 
     expect(await screen.findByText(bd.name)).toBeTruthy();
-    expect(screen.getByText('1 grupa zajęciowa')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe('1 grupa zajęciowa');
   });
 });
