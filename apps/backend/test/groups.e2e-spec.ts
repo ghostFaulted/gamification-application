@@ -964,6 +964,94 @@ describe('Courses and Groups CRUD (e2e)', () => {
       .expect(401);
   });
 
+  it('maps Moodle E-mail to login: creates, links, skips staff, and does not duplicate', async () => {
+    const courseRes = await request(app.getHttpServer())
+      .post('/api/courses')
+      .set('Cookie', cookieFor(LECTURER_1))
+      .send({ name: 'Inżynieria oprogramowania' })
+      .expect(201);
+
+    const groupRes = await request(app.getHttpServer())
+      .post('/api/groups')
+      .set('Cookie', cookieFor(LECTURER_1))
+      .send({ courseId: courseRes.body.id, name: 'Grupa Moodle' })
+      .expect(201);
+    const groupId = groupRes.body.id as string;
+
+    // Mapping (SCRUM-99): login = local-part of E-mail; Numer ID only marks the format.
+    const moodle = Buffer.from(
+      [
+        '"Imię","Nazwisko","Numer ID","E-mail","Suma ocen w kursie (Punkty)","Ostatnio pobrane z tego kursu"',
+        '"Jan","Kowalski","s500001","s1@st.amu.edu.pl","4,50","1795871103"',
+        '"Anna","Nowak","s500002","S2@ST.AMU.EDU.PL","-","-"',
+        '"Istniejący","Student","s500003","student1@st.amu.edu.pl","10,00","-"',
+        '"Prowadzący","Jeden","p1","lecturer1@amu.edu.pl","-","-"',
+        '"Admin","Jeden","a1","admin1@amu.edu.pl","-","-"',
+        '"Ola","Brak","s500004","","-","-"',
+      ].join('\n'),
+    );
+
+    const first = await request(app.getHttpServer())
+      .post(`/api/groups/${groupId}/students/import`)
+      .set('Cookie', cookieFor(LECTURER_1))
+      .attach('file', moodle, 'Oceny.csv')
+      .expect(200);
+
+    expect(first.body).toEqual({
+      added: 3,
+      addedLogins: ['s1', 's2', 'student1'],
+      createdAccounts: 2,
+      createdLogins: ['s1', 's2'],
+      alreadyInGroup: 0,
+      alreadyInGroupLogins: [],
+      notStudentLogins: ['lecturer1', 'admin1'],
+      duplicatesInFile: 0,
+      invalid: 1,
+      errors: [{ row: 7, value: '', reason: 'E-mail is empty' }],
+    });
+
+    const afterImport = await request(app.getHttpServer())
+      .get(`/api/groups/${groupId}`)
+      .set('Cookie', cookieFor(LECTURER_1))
+      .expect(200);
+    expect(afterImport.body.studentCount).toBe(3);
+
+    const members = await request(app.getHttpServer())
+      .get(`/api/groups/${groupId}/students`)
+      .set('Cookie', cookieFor(LECTURER_1))
+      .expect(200);
+    expect(members.body.map((row: { login: string }) => row.login).sort()).toEqual([
+      's1',
+      's2',
+      'student1',
+    ]);
+
+    const second = await request(app.getHttpServer())
+      .post(`/api/groups/${groupId}/students/import`)
+      .set('Cookie', cookieFor(LECTURER_1))
+      .attach('file', moodle, 'Oceny.csv')
+      .expect(200);
+
+    expect(second.body).toEqual({
+      added: 0,
+      addedLogins: [],
+      createdAccounts: 0,
+      createdLogins: [],
+      alreadyInGroup: 3,
+      alreadyInGroupLogins: ['s1', 's2', 'student1'],
+      notStudentLogins: ['lecturer1', 'admin1'],
+      duplicatesInFile: 0,
+      invalid: 1,
+      errors: [{ row: 7, value: '', reason: 'E-mail is empty' }],
+    });
+
+    const afterReimport = await request(app.getHttpServer())
+      .get(`/api/groups/${groupId}`)
+      .set('Cookie', cookieFor(LECTURER_1))
+      .expect(200);
+    expect(afterReimport.body.studentCount).toBe(3);
+  });
+
   it('deletes a group, unenrolls its students and keeps their accounts', async () => {
     const courseRes = await request(app.getHttpServer())
       .post('/api/courses')
