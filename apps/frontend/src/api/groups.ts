@@ -1,6 +1,7 @@
 import type {
   CourseDto,
   CreateGroupRequest,
+  GroupCatalogItemDto,
   GroupDto,
   GroupStudentDto,
   GroupStudentsImportReport,
@@ -15,6 +16,11 @@ import { ImportError, translateImportMessage } from './users';
  */
 export function fetchGroups(signal?: AbortSignal): Promise<GroupDto[]> {
   return apiFetch<GroupDto[]>('/api/groups', { signal });
+}
+
+/** All groups visible to a student (GET /api/groups/catalog); no roster or private data. */
+export function fetchGroupCatalog(signal?: AbortSignal): Promise<GroupCatalogItemDto[]> {
+  return apiFetch<GroupCatalogItemDto[]>('/api/groups/catalog', { signal });
 }
 
 /** One group (GET /api/groups/:id); 403 for someone else's group, 404 for a missing one. */

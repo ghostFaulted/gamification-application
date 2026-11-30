@@ -18,6 +18,7 @@ import { ImportPage } from './pages/ImportPage';
 import { LecturerGroupsPage } from './pages/LecturerGroupsPage';
 import { LoginPage } from './pages/LoginPage';
 import { RoleHomePage } from './pages/RoleHomePage';
+import { StudentGroupsPage } from './pages/StudentGroupsPage';
 import { ProtectedRoute, type RedirectState } from './routes/ProtectedRoute';
 import { GROUP_VIEW_ROLES, IMPORT_ROLES, ROLE_HOME, groupPath } from './routes/roles';
 
@@ -42,7 +43,7 @@ export function AppRoutes() {
         <Route element={<AppLayout />}>
           <Route index element={<HomeRedirect />} />
           <Route element={<ProtectedRoute roles={['student']} />}>
-            <Route path="/student" element={<RoleHomePage role="student" />} />
+            <Route path="/student" element={<StudentGroupsPage />} />
           </Route>
           {/* Group list, view, create, edit and import: lecturers and admins (same as the API). */}
           <Route element={<ProtectedRoute roles={GROUP_VIEW_ROLES} />}>
