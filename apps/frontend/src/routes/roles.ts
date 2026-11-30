@@ -13,6 +13,9 @@ export const ROLE_HOME: Record<Role, string> = {
 /** Group list (SCRUM-76). Lecturers land here after login; admins can open it too. */
 export const GROUPS_LIST_PATH = '/lecturer';
 
+/** Student catalog of all groups (SCRUM-105); also the student start page. */
+export const STUDENT_GROUPS_PATH = '/student';
+
 /** Group create/edit form routes (SCRUM-77). */
 export const GROUP_NEW_PATH = '/lecturer/groups/new';
 

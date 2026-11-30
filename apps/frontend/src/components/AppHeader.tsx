@@ -1,4 +1,6 @@
+import { NavLink } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
+import { STUDENT_GROUPS_PATH } from '../routes/roles';
 import { Button } from './ui';
 import './AppHeader.css';
 
@@ -7,11 +9,27 @@ export function AppHeader() {
 
   return (
     <header className="app-header">
-      <div className="app-header__brand">
-        <span className="app-header__logo" aria-hidden="true">
-          G
-        </span>
-        <span className="app-header__name">Grywalizacja</span>
+      <div className="app-header__start">
+        <div className="app-header__brand">
+          <span className="app-header__logo" aria-hidden="true">
+            G
+          </span>
+          <span className="app-header__name">Grywalizacja</span>
+        </div>
+        {user?.role === 'student' && (
+          <nav className="app-header__nav" aria-label="Nawigacja studenta">
+            <NavLink
+              to={STUDENT_GROUPS_PATH}
+              className={({ isActive }) =>
+                ['app-header__nav-link', isActive && 'app-header__nav-link--active']
+                  .filter(Boolean)
+                  .join(' ')
+              }
+            >
+              Grupy
+            </NavLink>
+          </nav>
+        )}
       </div>
       <div className="app-header__user">
         {logoutError && (

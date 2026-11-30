@@ -1,5 +1,10 @@
 // @vitest-environment jsdom
-import type { AuthUser, GroupDto, GroupStudentDto } from '@gamification/shared';
+import type {
+  AuthUser,
+  GroupCatalogItemDto,
+  GroupDto,
+  GroupStudentDto,
+} from '@gamification/shared';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -30,7 +35,17 @@ const student: GroupStudentDto = {
   assignedAt: '2026-11-18T10:00:00.000Z',
 };
 
-function authValue(user: AuthUser): AuthContextValue {
+const catalogItem: GroupCatalogItemDto = {
+  id: group.id,
+  courseId: group.courseId,
+  courseName: group.courseName,
+  courseCode: group.courseCode,
+  name: group.name,
+  semester: group.semester,
+  lecturerLogin: group.lecturerLogin,
+};
+
+function authValue(user: AuthUser | null): AuthContextValue {
   return {
     user,
     sessionStatus: 'ready',
@@ -49,7 +64,7 @@ function LocationPath() {
   return <div data-testid="location">{location.pathname}</div>;
 }
 
-function renderAt(path: string, user: AuthUser) {
+function renderAt(path: string, user: AuthUser | null) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <AuthContext.Provider value={authValue(user)}>
@@ -69,6 +84,7 @@ function stubGroupView() {
     [`GET /api/groups/${GROUP_ID}`]: [() => jsonResponse(200, group)],
     [`GET /api/groups/${GROUP_ID}/students`]: [() => jsonResponse(200, [student])],
     'GET /api/groups': [() => jsonResponse(200, [group])],
+    'GET /api/groups/catalog': [() => jsonResponse(200, [catalogItem])],
     'GET /api/courses': [() => jsonResponse(200, [])],
   });
 }
@@ -144,6 +160,34 @@ describe('group view routes', () => {
     renderAt(`/lecturer/groups/${GROUP_ID}`, studentUser);
 
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/student'));
-    expect(screen.getByRole('heading', { name: 'Panel: Student' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Grupy zajęciowe' })).toBeTruthy();
+  });
+});
+
+describe('student group catalog routes', () => {
+  it('opens the catalog at /student for a signed-in student', async () => {
+    stubGroupView();
+    renderAt('/student', studentUser);
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Grupy zajęciowe' })).toBeTruthy();
+    expect(screen.getByText(group.name)).toBeTruthy();
+    expect(screen.getByText(`zimowy 2026/2027 · Prowadzący: ${group.lecturerLogin}`)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Grupy' }).getAttribute('href')).toBe('/student');
+    expect(screen.getByTestId('location').textContent).toBe('/student');
+  });
+
+  it('sends a signed-out user from /student to /login', async () => {
+    renderAt('/student', null);
+
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/login'));
+    expect(screen.queryByRole('heading', { name: 'Grupy zajęciowe' })).toBeNull();
+  });
+
+  it('sends a lecturer from /student to their start page', async () => {
+    stubGroupView();
+    renderAt('/student', lecturer);
+
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/lecturer'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Moje grupy' })).toBeTruthy();
   });
 });
