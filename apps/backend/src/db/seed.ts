@@ -1,5 +1,6 @@
 import process from 'node:process';
 import { db, pool } from './client.js';
+import { resolveSeedCourses, seedCourses } from './seed-courses.js';
 import { resolveSeedUsers, seedUsers } from './seed-users.js';
 
 function formatError(error: unknown): string {
@@ -20,6 +21,10 @@ async function main(): Promise<void> {
     const result = await seedUsers(entries, db);
     console.log(
       `Seed completed: created ${result.createdCount}, skipped ${result.skippedCount} existing user(s).`,
+    );
+    const courseResult = await seedCourses(resolveSeedCourses(process.env), db);
+    console.log(
+      `Seed completed: created ${courseResult.createdCount}, skipped ${courseResult.skippedCount} existing course(s).`,
     );
   } finally {
     await pool.end();
