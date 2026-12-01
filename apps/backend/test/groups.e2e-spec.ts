@@ -1283,6 +1283,119 @@ describe('Courses and Groups CRUD (e2e)', () => {
     expect(afterReimport.body.studentCount).toBe(3);
   });
 
+  it('imports full 24-column Moodle export (CRLF, -0 grades), ignores scores, and keeps login regression intact', async () => {
+    const courseRes = await request(app.getHttpServer())
+      .post('/api/courses')
+      .set('Cookie', cookieFor(LECTURER_1))
+      .send({ name: 'Inżynieria oprogramowania' })
+      .expect(201);
+
+    const groupRes = await request(app.getHttpServer())
+      .post('/api/groups')
+      .set('Cookie', cookieFor(LECTURER_1))
+      .send({ courseId: courseRes.body.id, name: 'Grupa Moodle Full' })
+      .expect(201);
+    const groupId = groupRes.body.id as string;
+
+    const fullHeader = [
+      'Imię',
+      'Nazwisko',
+      'Numer ID',
+      'Instytucja',
+      'Wydział',
+      'E-mail',
+      'w całym kursie (Punkty)',
+      'Ocena w I terminie (Punkty)',
+      'Suma Wejściówki (Punkty)',
+      'Wejściówka nr 1 (Punkty)',
+      'Wejściówka nr 2 (Punkty)',
+      'Wejściówka nr 3 (Punkty)',
+      'Wejściówka nr 4 (Punkty)',
+      'Wejściówka nr 5 (Punkty)',
+      'Wejściówka nr 6 (Punkty)',
+      'Wejściówka nr 7 (Punkty)',
+      'Wejściówka nr 8 (Punkty)',
+      'Wejściówka nr 9 (Punkty)',
+      'Wejściówka nr 10 (Punkty)',
+      'Wejściówka nr 11 (Punkty)',
+      'Wejściówka nr 12 (Punkty)',
+      'Wejściówka nr 13 (Punkty)',
+      'KOLOKWIUM (Punkty)',
+      'Ostatnio pobrane z tego kursu',
+    ].join(',');
+    const scores =
+      '26.25,2.00,26.25,5.00,5.00,5.00,2.75,4.00,4.50,-0,-0,-0,-0,-0,-0,-0,-0,1795169168';
+
+    const moodle = Buffer.from(
+      [
+        fullHeader,
+        `Jan,Kowalski,123456,,,s500010@st.amu.edu.pl,${scores}`,
+        `Anna,Nowak,123457,,,S500011@ST.AMU.EDU.PL,${scores}`,
+        `Jan,Kowalski,123456,,,s500010@st.amu.edu.pl,${scores}`,
+        `Istniejący,Student,123458,,,student1@st.amu.edu.pl,${scores}`,
+        `Prowadzący,Jeden,,,,lecturer1@amu.edu.pl,${scores}`,
+        `anonymised,anonymised,123459,,,anonymised,${scores}`,
+      ].join('\r\n'),
+    );
+
+    const first = await request(app.getHttpServer())
+      .post(`/api/groups/${groupId}/students/import`)
+      .set('Cookie', cookieFor(LECTURER_1))
+      .attach('file', moodle, 'dane.csv')
+      .expect(200);
+
+    expect(first.body).toEqual({
+      added: 3,
+      addedLogins: ['s500010', 's500011', 'student1'],
+      createdAccounts: 2,
+      createdLogins: ['s500010', 's500011'],
+      alreadyInGroup: 0,
+      alreadyInGroupLogins: [],
+      notStudentLogins: ['lecturer1'],
+      duplicatesInFile: 1,
+      invalid: 1,
+      errors: [{ row: 7, value: 'anonymised', reason: 'E-mail is not a valid address' }],
+    });
+
+    // Grade columns are ignored: student entries contain only membership metadata.
+    const studentsRes = await request(app.getHttpServer())
+      .get(`/api/groups/${groupId}/students`)
+      .set('Cookie', cookieFor(LECTURER_1))
+      .expect(200);
+    expect(studentsRes.body).toHaveLength(3);
+    for (const row of studentsRes.body as Array<Record<string, unknown>>) {
+      expect(Object.keys(row).sort()).toEqual(['assignedAt', 'id', 'login']);
+    }
+
+    // Re-import does not duplicate memberships.
+    const second = await request(app.getHttpServer())
+      .post(`/api/groups/${groupId}/students/import`)
+      .set('Cookie', cookieFor(LECTURER_1))
+      .attach('file', moodle, 'dane.csv')
+      .expect(200);
+
+    expect(second.body).toEqual({
+      added: 0,
+      addedLogins: [],
+      createdAccounts: 0,
+      createdLogins: [],
+      alreadyInGroup: 3,
+      alreadyInGroupLogins: ['s500010', 's500011', 'student1'],
+      notStudentLogins: ['lecturer1'],
+      duplicatesInFile: 1,
+      invalid: 1,
+      errors: [{ row: 7, value: 'anonymised', reason: 'E-mail is not a valid address' }],
+    });
+
+    // Regression: legacy "login" CSV still works on the same group.
+    const legacy = await request(app.getHttpServer())
+      .post(`/api/groups/${groupId}/students/import`)
+      .set('Cookie', cookieFor(LECTURER_1))
+      .attach('file', Buffer.from('login;name\ns500012;Piotr\n'), 'legacy.csv')
+      .expect(200);
+    expect(legacy.body.addedLogins).toEqual(['s500012']);
+  });
+
   it('deletes a group, unenrolls its students and keeps their accounts', async () => {
     const courseRes = await request(app.getHttpServer())
       .post('/api/courses')

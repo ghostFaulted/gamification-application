@@ -263,6 +263,53 @@ describe('CsvParserService', () => {
         'CSV file contains duplicate "Numer ID" or "E-mail" header columns',
       );
     });
+
+    it('parses full 24-column Moodle export matching reference dane.csv and rejects anonymised emails', () => {
+      const fullHeader = [
+        'Imię',
+        'Nazwisko',
+        'Numer ID',
+        'Instytucja',
+        'Wydział',
+        'E-mail',
+        'w całym kursie (Punkty)',
+        'Ocena w I terminie (Punkty)',
+        'Suma Wejściówki (Punkty)',
+        'Wejściówka nr 1 (Punkty)',
+        'Wejściówka nr 2 (Punkty)',
+        'Wejściówka nr 3 (Punkty)',
+        'Wejściówka nr 4 (Punkty)',
+        'Wejściówka nr 5 (Punkty)',
+        'Wejściówka nr 6 (Punkty)',
+        'Wejściówka nr 7 (Punkty)',
+        'Wejściówka nr 8 (Punkty)',
+        'Wejściówka nr 9 (Punkty)',
+        'Wejściówka nr 10 (Punkty)',
+        'Wejściówka nr 11 (Punkty)',
+        'Wejściówka nr 12 (Punkty)',
+        'Wejściówka nr 13 (Punkty)',
+        'KOLOKWIUM (Punkty)',
+        'Ostatnio pobrane z tego kursu',
+      ].join(',');
+
+      const scores =
+        '26.00,2.00,26.00,5.00,5.00,5.00,3.00,4.50,3.50,-0,-0,-0,-0,-0,-0,-0,-0,1795169168';
+      const csv = [
+        fullHeader,
+        `Jan,Kowalski,123456,,,s123456@st.amu.edu.pl,${scores}`,
+        `Jan,Kowalski,123456,,,S123456@st.amu.edu.pl,${scores}`,
+        `Anna,Nowak,123457,,,s123457@st.amu.edu.pl,${scores}`,
+        `anonymised,anonymised,123458,,,anonymised,${scores}`,
+      ].join('\r\n');
+
+      const result = service.parseUsersCsv(makeCsvFile(csv, 'dane.csv'));
+
+      expect(result).toEqual({
+        validLogins: ['s123456', 's123456', 's123457'],
+        invalidRowsCount: 1,
+        errors: [{ row: 5, value: 'anonymised', reason: 'E-mail is not a valid address' }],
+      });
+    });
   });
 
   it('prefers semicolon when comma parsing would invent duplicate login headers', () => {
