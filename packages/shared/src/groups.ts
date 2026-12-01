@@ -85,3 +85,22 @@ export interface GroupCatalogItemDto {
   semester: string | null;
   lecturerLogin: string;
 }
+
+/** Body of POST /api/groups/:id/students/:studentId/points. */
+export interface AwardPointsRequest {
+  /** Points delta; non-zero, at most 2 decimal places. Negative values correct earlier awards. */
+  amount: number;
+  comment?: string | null;
+}
+
+/** One row of point_transactions, as returned after awarding points. */
+export interface PointTransactionDto {
+  id: string;
+  groupId: string;
+  studentId: string;
+  /** Lecturer/admin who awarded the points; null if that account was deleted. */
+  awardedBy: string | null;
+  amount: number;
+  comment: string | null;
+  createdAt: string;
+}

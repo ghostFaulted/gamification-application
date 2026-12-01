@@ -7,7 +7,15 @@ import {
   prepareImportLogins,
   type ImportGroupStudentsResult,
 } from './group-students-import.js';
-import { courses, groups, groupStudents, users, type Course } from './schema/index.js';
+import {
+  courses,
+  groups,
+  groupStudents,
+  pointTransactions,
+  users,
+  type Course,
+  type PointTransaction,
+} from './schema/index.js';
 import type { AppDatabase } from './users.repository.js';
 
 export {
@@ -79,6 +87,16 @@ export interface GroupStudentRecord {
   id: string;
   login: string;
   assignedAt: Date;
+}
+
+export type PointTransactionRecord = PointTransaction;
+
+export interface InsertPointTransactionData {
+  groupId: string;
+  studentId: string;
+  awardedBy: string;
+  amount: number;
+  comment: string | null;
 }
 
 export class GroupNotFoundError extends Error {
@@ -259,6 +277,38 @@ export async function findGroupCatalog(database: AppDatabase = db): Promise<Grou
     .orderBy(asc(courses.name), asc(groups.name));
 }
 
+/** True when the user is linked to the group in group_students. */
+export async function isStudentInGroup(
+  groupId: string,
+  studentId: string,
+  database: AppDatabase = db,
+): Promise<boolean> {
+  const [row] = await database
+    .select({ studentId: groupStudents.studentId })
+    .from(groupStudents)
+    .where(and(eq(groupStudents.groupId, groupId), eq(groupStudents.studentId, studentId)))
+    .limit(1);
+  return row !== undefined;
+}
+
+/** Inserts one point_transactions row; never updates an earlier award. */
+export async function insertPointTransaction(
+  data: InsertPointTransactionData,
+  database: AppDatabase = db,
+): Promise<PointTransactionRecord> {
+  const [created] = await database
+    .insert(pointTransactions)
+    .values({
+      groupId: data.groupId,
+      studentId: data.studentId,
+      awardedBy: data.awardedBy,
+      amount: data.amount,
+      comment: data.comment,
+    })
+    .returning();
+  return created;
+}
+
 export abstract class GroupsRepository {
   abstract findUserById(id: string): Promise<UserSummary | null>;
   abstract findCourses(): Promise<CourseRecord[]>;
@@ -271,6 +321,10 @@ export abstract class GroupsRepository {
   abstract deleteGroup(id: string): Promise<boolean>;
   abstract findGroupStudents(groupId: string): Promise<GroupStudentRecord[]>;
   abstract findGroupCatalog(): Promise<GroupCatalogRecord[]>;
+  abstract isStudentInGroup(groupId: string, studentId: string): Promise<boolean>;
+  abstract insertPointTransaction(
+    data: InsertPointTransactionData,
+  ): Promise<PointTransactionRecord>;
   abstract importStudents(
     groupId: string,
     logins: readonly string[],
@@ -456,6 +510,14 @@ export class DrizzleGroupsRepository extends GroupsRepository {
 
   async findGroupStudents(groupId: string): Promise<GroupStudentRecord[]> {
     return findGroupStudents(groupId);
+  }
+
+  async isStudentInGroup(groupId: string, studentId: string): Promise<boolean> {
+    return isStudentInGroup(groupId, studentId);
+  }
+
+  async insertPointTransaction(data: InsertPointTransactionData): Promise<PointTransactionRecord> {
+    return insertPointTransaction(data);
   }
 
   async importStudents(

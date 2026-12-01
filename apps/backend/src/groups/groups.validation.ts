@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import type {
+  AwardPointsRequest,
   CreateCourseRequest,
   CreateGroupRequest,
   UpdateGroupRequest,
@@ -10,6 +11,9 @@ export const MAX_COURSE_CODE_LENGTH = 64;
 export const MAX_GROUP_NAME_LENGTH = 120;
 export const MAX_GROUP_SEMESTER_LENGTH = 32;
 export const MAX_DESCRIPTION_LENGTH = 2000;
+export const MAX_POINTS_COMMENT_LENGTH = 500;
+/** Matches Postgres numeric(10, 2): up to 8 digits before the decimal point. */
+export const MAX_POINTS_AMOUNT_ABS = 100_000_000;
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -138,4 +142,39 @@ export function parseUpdateGroupBody(rawBody: unknown): ValidatedUpdateGroupInpu
   }
 
   return result;
+}
+
+export interface ValidatedAwardPointsInput {
+  amount: number;
+  comment: string | null;
+}
+
+/**
+ * amount: finite, non-zero, ≤ 2 decimal places, within numeric(10,2).
+ * Negative amounts are allowed (corrections). comment is optional.
+ */
+export function parseAwardPointsBody(rawBody: unknown): ValidatedAwardPointsInput {
+  const body = assertPlainObject(rawBody) as Partial<Record<keyof AwardPointsRequest, unknown>>;
+  return {
+    amount: parsePointsAmount(body.amount),
+    comment: parseOptionalNullableText(body.comment, 'comment', MAX_POINTS_COMMENT_LENGTH) ?? null,
+  };
+}
+
+function parsePointsAmount(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new BadRequestException('amount must be a finite number');
+  }
+  if (value === 0) {
+    throw new BadRequestException('amount must not be zero');
+  }
+  if (Math.abs(value) >= MAX_POINTS_AMOUNT_ABS) {
+    throw new BadRequestException(`amount must have absolute value below ${MAX_POINTS_AMOUNT_ABS}`);
+  }
+  const cents = value * 100;
+  const roundedCents = Math.round(cents);
+  if (Math.abs(cents - roundedCents) > 1e-8) {
+    throw new BadRequestException('amount must have at most 2 decimal places');
+  }
+  return roundedCents / 100;
 }

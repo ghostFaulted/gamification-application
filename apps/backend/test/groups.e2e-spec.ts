@@ -20,6 +20,8 @@ import {
   type GroupRecord,
   type GroupStudentRecord,
   type ImportGroupStudentsResult,
+  type InsertPointTransactionData,
+  type PointTransactionRecord,
   type UpdateGroupData,
   type UserSummary,
   classifyImportedStudents,
@@ -75,11 +77,14 @@ class InMemoryGroupsRepository extends GroupsRepository {
   >();
   /** Students of each group, keyed by group id. */
   readonly students = new Map<string, GroupStudentRecord[]>();
+  /** Point awards; each awardPoints call appends a row. */
+  readonly pointTransactions: PointTransactionRecord[] = [];
 
   reset(): void {
     this.courses.clear();
     this.groups.clear();
     this.students.clear();
+    this.pointTransactions.length = 0;
     this.users.clear();
     for (const user of SEED_USERS) {
       this.users.set(user.id, user);
@@ -209,6 +214,24 @@ class InMemoryGroupsRepository extends GroupsRepository {
 
   async findGroupStudents(groupId: string): Promise<GroupStudentRecord[]> {
     return this.students.get(groupId) ?? [];
+  }
+
+  async isStudentInGroup(groupId: string, studentId: string): Promise<boolean> {
+    return (this.students.get(groupId) ?? []).some((student) => student.id === studentId);
+  }
+
+  async insertPointTransaction(data: InsertPointTransactionData): Promise<PointTransactionRecord> {
+    const row: PointTransactionRecord = {
+      id: randomUUID(),
+      groupId: data.groupId,
+      studentId: data.studentId,
+      awardedBy: data.awardedBy,
+      amount: data.amount,
+      comment: data.comment,
+      createdAt: new Date(),
+    };
+    this.pointTransactions.push(row);
+    return row;
   }
 
   async importStudents(
@@ -1102,5 +1125,126 @@ describe('Courses and Groups CRUD (e2e)', () => {
     for (const id of importedIds) {
       expect(repository.users.has(id)).toBe(true);
     }
+  });
+
+  describe('POST /api/groups/:id/students/:studentId/points', () => {
+    async function createGroupWithStudent(): Promise<{ groupId: string }> {
+      const courseRes = await request(app.getHttpServer())
+        .post('/api/courses')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ name: 'Punkty' })
+        .expect(201);
+      const groupRes = await request(app.getHttpServer())
+        .post('/api/groups')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ courseId: courseRes.body.id, name: 'Grupa punktów' })
+        .expect(201);
+      const groupId = groupRes.body.id as string;
+      repository.students.set(groupId, [
+        { id: STUDENT_1.id, login: STUDENT_1.login, assignedAt: new Date() },
+      ]);
+      return { groupId };
+    }
+
+    it('awards points, appends a second transaction, and returns 201', async () => {
+      const { groupId } = await createGroupWithStudent();
+
+      const first = await request(app.getHttpServer())
+        .post(`/api/groups/${groupId}/students/${STUDENT_1.id}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ amount: 1.5, comment: 'Aktywność' })
+        .expect(201);
+
+      expect(first.body).toEqual({
+        id: expect.any(String),
+        groupId,
+        studentId: STUDENT_1.id,
+        awardedBy: LECTURER_1.id,
+        amount: 1.5,
+        comment: 'Aktywność',
+        createdAt: expect.any(String),
+      });
+      expect(repository.pointTransactions).toHaveLength(1);
+
+      const second = await request(app.getHttpServer())
+        .post(`/api/groups/${groupId}/students/${STUDENT_1.id}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ amount: -0.5 })
+        .expect(201);
+
+      expect(second.body.id).not.toBe(first.body.id);
+      expect(second.body.amount).toBe(-0.5);
+      expect(second.body.comment).toBeNull();
+      expect(repository.pointTransactions).toHaveLength(2);
+      expect(repository.pointTransactions.map((row) => row.amount)).toEqual([1.5, -0.5]);
+    });
+
+    it('lets an admin award points in another lecturer group', async () => {
+      const { groupId } = await createGroupWithStudent();
+
+      const res = await request(app.getHttpServer())
+        .post(`/api/groups/${groupId}/students/${STUDENT_1.id}/points`)
+        .set('Cookie', cookieFor(ADMIN_1))
+        .send({ amount: 2 })
+        .expect(201);
+
+      expect(res.body.awardedBy).toBe(ADMIN_1.id);
+    });
+
+    it('returns 404 when the student is not in the group', async () => {
+      const { groupId } = await createGroupWithStudent();
+      const outsider = '55555555-5555-4555-8555-555555555555';
+
+      await request(app.getHttpServer())
+        .post(`/api/groups/${groupId}/students/${outsider}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ amount: 1 })
+        .expect(404);
+
+      expect(repository.pointTransactions).toHaveLength(0);
+    });
+
+    it('returns 403 for another lecturer, 401 without a session and 403 for a student', async () => {
+      const { groupId } = await createGroupWithStudent();
+      const path = `/api/groups/${groupId}/students/${STUDENT_1.id}/points`;
+
+      await request(app.getHttpServer())
+        .post(path)
+        .set('Cookie', cookieFor(LECTURER_2))
+        .send({ amount: 1 })
+        .expect(403);
+
+      await request(app.getHttpServer()).post(path).send({ amount: 1 }).expect(401);
+
+      await request(app.getHttpServer())
+        .post(path)
+        .set('Cookie', cookieFor(STUDENT_1))
+        .send({ amount: 1 })
+        .expect(403);
+    });
+
+    it('returns 400 for invalid amount and 415 for a non-JSON body', async () => {
+      const { groupId } = await createGroupWithStudent();
+      const path = `/api/groups/${groupId}/students/${STUDENT_1.id}/points`;
+
+      await request(app.getHttpServer())
+        .post(path)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ amount: 0 })
+        .expect(400);
+
+      await request(app.getHttpServer())
+        .post(path)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ amount: 1.234 })
+        .expect(400);
+
+      await request(app.getHttpServer())
+        .post(path)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .set('Content-Type', 'application/x-www-form-urlencoded')
+        .send('amount=1')
+        .expect(415);
+    });
   });
 });
