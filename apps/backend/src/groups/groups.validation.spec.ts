@@ -4,6 +4,9 @@ import {
   MAX_COURSE_NAME_LENGTH,
   MAX_GROUP_NAME_LENGTH,
   MAX_GROUP_SEMESTER_LENGTH,
+  MAX_POINTS_AMOUNT_ABS,
+  MAX_POINTS_COMMENT_LENGTH,
+  parseAwardPointsBody,
   parseCreateCourseBody,
   parseCreateGroupBody,
   parseUpdateGroupBody,
@@ -83,5 +86,32 @@ describe('groups.validation', () => {
     });
     expect(() => parseUpdateGroupBody({})).toThrow(BadRequestException);
     expect(() => parseUpdateGroupBody({ unknown: 'field' })).toThrow(BadRequestException);
+  });
+
+  it('parses award-points payloads and rejects invalid amounts', () => {
+    expect(parseAwardPointsBody({ amount: 1.5, comment: '  OK ' })).toEqual({
+      amount: 1.5,
+      comment: 'OK',
+    });
+    expect(parseAwardPointsBody({ amount: -2 })).toEqual({ amount: -2, comment: null });
+    expect(parseAwardPointsBody({ amount: 0.01 })).toEqual({ amount: 0.01, comment: null });
+    expect(parseAwardPointsBody({ amount: -0.01 })).toEqual({ amount: -0.01, comment: null });
+    // Large 2-dp amounts must not fail the float cent check (was broken with abs tolerance).
+    expect(parseAwardPointsBody({ amount: 67_108_864.01 })).toEqual({
+      amount: 67_108_864.01,
+      comment: null,
+    });
+
+    expect(() => parseAwardPointsBody({ amount: 0 })).toThrow(BadRequestException);
+    expect(() => parseAwardPointsBody({ amount: 1e-12 })).toThrow(BadRequestException);
+    expect(() => parseAwardPointsBody({ amount: 1.234 })).toThrow(BadRequestException);
+    expect(() => parseAwardPointsBody({ amount: 0.125 })).toThrow(BadRequestException);
+    expect(() => parseAwardPointsBody({ amount: Number.NaN })).toThrow(BadRequestException);
+    expect(() => parseAwardPointsBody({ amount: MAX_POINTS_AMOUNT_ABS })).toThrow(
+      BadRequestException,
+    );
+    expect(() =>
+      parseAwardPointsBody({ amount: 1, comment: 'x'.repeat(MAX_POINTS_COMMENT_LENGTH + 1) }),
+    ).toThrow(BadRequestException);
   });
 });

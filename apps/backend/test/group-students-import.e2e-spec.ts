@@ -101,6 +101,12 @@ class FakeGroupsRepository extends GroupsRepository {
   findGroupCatalog(): never {
     throw new Error('Not used in these tests');
   }
+  isStudentInGroup(): never {
+    throw new Error('Not used in these tests');
+  }
+  insertPointTransaction(): never {
+    throw new Error('Not used in these tests');
+  }
 }
 
 describe('POST /api/groups/:id/students/import (e2e)', () => {

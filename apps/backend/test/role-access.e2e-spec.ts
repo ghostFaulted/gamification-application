@@ -20,6 +20,8 @@ import {
   type GroupRecord,
   type GroupStudentRecord,
   type ImportGroupStudentsResult,
+  type AwardPointsInsertResult,
+  type InsertPointTransactionData,
   type UpdateGroupData,
   type User,
   type UserSummary,
@@ -54,6 +56,8 @@ const ALL_USERS = [STUDENT, LECTURER, OTHER_LECTURER, ADMIN];
 const COURSE_ID = '66666666-6666-4666-8666-666666666666';
 /** Owned by LECTURER. */
 const GROUP_ID = '55555555-5555-4555-8555-555555555555';
+/** Member of GROUP_ID so award-points returns 201 for staff. */
+const MEMBER_STUDENT_ID = STUDENT.id;
 
 type Actor = 'anonymous' | Role;
 const ACTORS: Actor[] = ['anonymous', 'student', 'lecturer', 'admin'];
@@ -107,6 +111,8 @@ type StoredGroup = Omit<
 class FakeGroupsRepository extends GroupsRepository {
   private courses = new Map<string, CourseRecord>();
   private groups = new Map<string, StoredGroup>();
+  /** studentId set per groupId — enough for award-points membership checks. */
+  private members = new Map<string, Set<string>>();
 
   reset(): void {
     const now = new Date();
@@ -139,6 +145,7 @@ class FakeGroupsRepository extends GroupsRepository {
         },
       ],
     ]);
+    this.members = new Map([[GROUP_ID, new Set([MEMBER_STUDENT_ID])]]);
   }
 
   private hydrate(group: StoredGroup): GroupRecord {
@@ -217,6 +224,25 @@ class FakeGroupsRepository extends GroupsRepository {
 
   async findGroupStudents(): Promise<GroupStudentRecord[]> {
     return [];
+  }
+
+  async isStudentInGroup(groupId: string, studentId: string): Promise<boolean> {
+    return this.members.get(groupId)?.has(studentId) ?? false;
+  }
+
+  async insertPointTransaction(data: InsertPointTransactionData): Promise<AwardPointsInsertResult> {
+    return {
+      transaction: {
+        id: randomUUID(),
+        groupId: data.groupId,
+        studentId: data.studentId,
+        awardedBy: data.awardedBy,
+        amount: data.amount,
+        comment: data.comment,
+        createdAt: new Date(),
+      },
+      pointsTotal: data.amount,
+    };
   }
 
   async importStudents(
@@ -323,6 +349,12 @@ const ROUTES: RouteCase[] = [
         .attach('file', Buffer.from('login\ns1\n'), 'g.csv'),
     expected: { ...STAFF_ONLY, lecturer: 200, admin: 200 },
   },
+  {
+    route: 'POST /api/groups/:id/students/:studentId/points',
+    send: (r) =>
+      r.post(`/api/groups/${GROUP_ID}/students/${MEMBER_STUDENT_ID}/points`).send({ amount: 1 }),
+    expected: { ...STAFF_ONLY, lecturer: 201, admin: 201 },
+  },
 ];
 
 /** Routes acting on GROUP_ID: another lecturer must get 403, not the group. */
@@ -332,6 +364,7 @@ const OWNED_GROUP_ROUTES = [
   'DELETE /api/groups/:id',
   'GET /api/groups/:id/students',
   'POST /api/groups/:id/students/import',
+  'POST /api/groups/:id/students/:studentId/points',
 ];
 
 interface ExpressLayer {

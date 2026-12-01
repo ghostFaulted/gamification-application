@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type {
+  AwardPointsResponse,
   CourseDto,
   GroupCatalogItemDto,
   GroupDto,
@@ -24,6 +25,7 @@ import {
 } from '../db';
 import { CsvParserService, type UploadedCsvFile } from '../users/csv-parser.service';
 import type {
+  ValidatedAwardPointsInput,
   ValidatedCreateCourseInput,
   ValidatedCreateGroupInput,
   ValidatedUpdateGroupInput,
@@ -127,7 +129,45 @@ export class GroupsService {
       id: record.id,
       login: record.login,
       assignedAt: record.assignedAt.toISOString(),
+      pointsTotal: record.pointsTotal,
     }));
+  }
+
+  /**
+   * Awards points to a student in the group. Each call inserts a new transaction
+   * (never overwrites) and returns the new SUM as pointsTotal.
+   * GroupAccessGuard already checked ownership when used from the controller.
+   */
+  async awardPoints(
+    actor: AuthUserPayload,
+    groupId: string,
+    studentId: string,
+    input: ValidatedAwardPointsInput,
+  ): Promise<AwardPointsResponse> {
+    await this.findOwnedOrAdminGroup(actor, groupId);
+
+    const inGroup = await this.repository.isStudentInGroup(groupId, studentId);
+    if (!inGroup) {
+      throw new NotFoundException('Student is not a member of this group');
+    }
+
+    const { transaction, pointsTotal } = await this.repository.insertPointTransaction({
+      groupId,
+      studentId,
+      awardedBy: actor.sub,
+      amount: input.amount,
+      comment: input.comment,
+    });
+
+    return {
+      id: transaction.id,
+      studentId: transaction.studentId,
+      amount: Number(transaction.amount),
+      comment: transaction.comment,
+      awardedBy: transaction.awardedBy ?? actor.sub,
+      createdAt: transaction.createdAt.toISOString(),
+      pointsTotal,
+    };
   }
 
   async createGroup(actor: AuthUserPayload, input: ValidatedCreateGroupInput): Promise<GroupDto> {

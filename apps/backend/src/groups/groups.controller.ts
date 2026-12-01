@@ -17,6 +17,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type {
+  AwardPointsResponse,
   GroupCatalogItemDto,
   GroupDto,
   GroupStudentDto,
@@ -28,7 +29,12 @@ import { MAX_CSV_SIZE_BYTES, type UploadedCsvFile } from '../users/csv-parser.se
 import type { AuthUserPayload } from '../auth/token.service';
 import { GroupAccessGuard } from './group-access.guard';
 import { GroupsService } from './groups.service';
-import { parseCreateGroupBody, parseUpdateGroupBody, parseUuid } from './groups.validation';
+import {
+  parseAwardPointsBody,
+  parseCreateGroupBody,
+  parseUpdateGroupBody,
+  parseUuid,
+} from './groups.validation';
 
 function requireUser(req: AuthenticatedRequest): AuthUserPayload {
   if (!req.user) {
@@ -71,6 +77,23 @@ export class GroupsController {
   ): Promise<GroupStudentDto[]> {
     const id = parseUuid(rawId, 'id');
     return this.groupsService.listGroupStudents(requireUser(req), id);
+  }
+
+  @Post(':id/students/:studentId/points')
+  @HttpCode(HttpStatus.CREATED)
+  @UseGuards(GroupAccessGuard)
+  awardPoints(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') rawId: string,
+    @Param('studentId') rawStudentId: string,
+  ): Promise<AwardPointsResponse> {
+    if (!req.is('application/json')) {
+      throw new UnsupportedMediaTypeException('Content-Type must be application/json');
+    }
+    const groupId = parseUuid(rawId, 'id');
+    const studentId = parseUuid(rawStudentId, 'studentId');
+    const input = parseAwardPointsBody(req.body);
+    return this.groupsService.awardPoints(requireUser(req), groupId, studentId, input);
   }
 
   @Post()
