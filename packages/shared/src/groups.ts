@@ -73,6 +73,12 @@ export interface GroupStudentDto {
   login: string;
   /** ISO timestamp of adding the student to the group. */
   assignedAt: string;
+  /**
+   * Sum of point_transactions for this student in the group.
+   * The API always sends it (0 when there are no awards). Optional only so older
+   * clients/types without the field still compile; the frontend treats missing as 0.
+   */
+  pointsTotal?: number;
 }
 
 /** Read-only group overview visible to students (without roster or private data). */
@@ -93,14 +99,15 @@ export interface AwardPointsRequest {
   comment?: string | null;
 }
 
-/** One row of point_transactions, as returned after awarding points. */
-export interface PointTransactionDto {
+/** 201 response of POST /api/groups/:id/students/:studentId/points. */
+export interface AwardPointsResponse {
   id: string;
-  groupId: string;
   studentId: string;
-  /** Lecturer/admin who awarded the points; null if that account was deleted. */
-  awardedBy: string | null;
   amount: number;
   comment: string | null;
+  /** User id of the lecturer or admin who awarded the points. */
+  awardedBy: string;
   createdAt: string;
+  /** New total for this student in the group after applying `amount` (SQL SUM). */
+  pointsTotal: number;
 }

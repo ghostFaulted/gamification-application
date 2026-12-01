@@ -6,12 +6,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type {
+  AwardPointsResponse,
   CourseDto,
   GroupCatalogItemDto,
   GroupDto,
   GroupStudentDto,
   GroupStudentsImportReport,
-  PointTransactionDto,
 } from '@gamification/shared';
 import type { AuthUserPayload } from '../auth/token.service';
 import {
@@ -22,7 +22,6 @@ import {
   type CourseRecord,
   type GroupCatalogRecord,
   type GroupRecord,
-  type PointTransactionRecord,
 } from '../db';
 import { CsvParserService, type UploadedCsvFile } from '../users/csv-parser.service';
 import type {
@@ -41,18 +40,6 @@ function toCourseDto(record: CourseRecord): CourseDto {
     createdBy: record.createdBy,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
-  };
-}
-
-function toPointTransactionDto(record: PointTransactionRecord): PointTransactionDto {
-  return {
-    id: record.id,
-    groupId: record.groupId,
-    studentId: record.studentId,
-    awardedBy: record.awardedBy,
-    amount: Number(record.amount),
-    comment: record.comment,
-    createdAt: record.createdAt.toISOString(),
   };
 }
 
@@ -142,19 +129,21 @@ export class GroupsService {
       id: record.id,
       login: record.login,
       assignedAt: record.assignedAt.toISOString(),
+      pointsTotal: record.pointsTotal,
     }));
   }
 
   /**
    * Awards points to a student in the group. Each call inserts a new transaction
-   * (never overwrites). GroupAccessGuard already checked ownership when used from the controller.
+   * (never overwrites) and returns the new SUM as pointsTotal.
+   * GroupAccessGuard already checked ownership when used from the controller.
    */
   async awardPoints(
     actor: AuthUserPayload,
     groupId: string,
     studentId: string,
     input: ValidatedAwardPointsInput,
-  ): Promise<PointTransactionDto> {
+  ): Promise<AwardPointsResponse> {
     await this.findOwnedOrAdminGroup(actor, groupId);
 
     const inGroup = await this.repository.isStudentInGroup(groupId, studentId);
@@ -162,14 +151,23 @@ export class GroupsService {
       throw new NotFoundException('Student is not a member of this group');
     }
 
-    const created = await this.repository.insertPointTransaction({
+    const { transaction, pointsTotal } = await this.repository.insertPointTransaction({
       groupId,
       studentId,
       awardedBy: actor.sub,
       amount: input.amount,
       comment: input.comment,
     });
-    return toPointTransactionDto(created);
+
+    return {
+      id: transaction.id,
+      studentId: transaction.studentId,
+      amount: Number(transaction.amount),
+      comment: transaction.comment,
+      awardedBy: transaction.awardedBy ?? actor.sub,
+      createdAt: transaction.createdAt.toISOString(),
+      pointsTotal,
+    };
   }
 
   async createGroup(actor: AuthUserPayload, input: ValidatedCreateGroupInput): Promise<GroupDto> {

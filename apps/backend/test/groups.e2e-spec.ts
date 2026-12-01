@@ -20,6 +20,7 @@ import {
   type GroupRecord,
   type GroupStudentRecord,
   type ImportGroupStudentsResult,
+  type AwardPointsInsertResult,
   type InsertPointTransactionData,
   type PointTransactionRecord,
   type UpdateGroupData,
@@ -75,8 +76,8 @@ class InMemoryGroupsRepository extends GroupsRepository {
       updatedAt: Date;
     }
   >();
-  /** Students of each group, keyed by group id. */
-  readonly students = new Map<string, GroupStudentRecord[]>();
+  /** Students of each group, keyed by group id (pointsTotal is computed on read). */
+  readonly students = new Map<string, Array<Omit<GroupStudentRecord, 'pointsTotal'>>>();
   /** Point awards; each awardPoints call appends a row. */
   readonly pointTransactions: PointTransactionRecord[] = [];
 
@@ -213,14 +214,17 @@ class InMemoryGroupsRepository extends GroupsRepository {
   }
 
   async findGroupStudents(groupId: string): Promise<GroupStudentRecord[]> {
-    return this.students.get(groupId) ?? [];
+    return (this.students.get(groupId) ?? []).map((student) => ({
+      ...student,
+      pointsTotal: this.sumPoints(groupId, student.id),
+    }));
   }
 
   async isStudentInGroup(groupId: string, studentId: string): Promise<boolean> {
     return (this.students.get(groupId) ?? []).some((student) => student.id === studentId);
   }
 
-  async insertPointTransaction(data: InsertPointTransactionData): Promise<PointTransactionRecord> {
+  async insertPointTransaction(data: InsertPointTransactionData): Promise<AwardPointsInsertResult> {
     const row: PointTransactionRecord = {
       id: randomUUID(),
       groupId: data.groupId,
@@ -231,7 +235,13 @@ class InMemoryGroupsRepository extends GroupsRepository {
       createdAt: new Date(),
     };
     this.pointTransactions.push(row);
-    return row;
+    return { transaction: row, pointsTotal: this.sumPoints(data.groupId, data.studentId) };
+  }
+
+  private sumPoints(groupId: string, studentId: string): number {
+    return this.pointTransactions
+      .filter((row) => row.groupId === groupId && row.studentId === studentId)
+      .reduce((sum, row) => sum + Number(row.amount), 0);
   }
 
   async importStudents(
@@ -553,11 +563,17 @@ describe('Courses and Groups CRUD (e2e)', () => {
         .expect(200);
 
       expect(res.body).toEqual([
-        { id: STUDENT_1.id, login: 's500001', assignedAt: '2026-11-18T10:00:00.000Z' },
+        {
+          id: STUDENT_1.id,
+          login: 's500001',
+          assignedAt: '2026-11-18T10:00:00.000Z',
+          pointsTotal: 0,
+        },
         {
           id: '55555555-5555-4555-8555-555555555555',
           login: 's500002',
           assignedAt: '2026-11-18T10:00:00.000Z',
+          pointsTotal: 0,
         },
       ]);
     });
@@ -1157,12 +1173,12 @@ describe('Courses and Groups CRUD (e2e)', () => {
 
       expect(first.body).toEqual({
         id: expect.any(String),
-        groupId,
         studentId: STUDENT_1.id,
         awardedBy: LECTURER_1.id,
         amount: 1.5,
         comment: 'Aktywność',
         createdAt: expect.any(String),
+        pointsTotal: 1.5,
       });
       expect(repository.pointTransactions).toHaveLength(1);
 
@@ -1175,8 +1191,20 @@ describe('Courses and Groups CRUD (e2e)', () => {
       expect(second.body.id).not.toBe(first.body.id);
       expect(second.body.amount).toBe(-0.5);
       expect(second.body.comment).toBeNull();
+      expect(second.body.pointsTotal).toBe(1);
       expect(repository.pointTransactions).toHaveLength(2);
       expect(repository.pointTransactions.map((row) => row.amount)).toEqual([1.5, -0.5]);
+
+      const students = await request(app.getHttpServer())
+        .get(`/api/groups/${groupId}/students`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(200);
+      expect(students.body).toEqual([
+        expect.objectContaining({
+          id: STUDENT_1.id,
+          pointsTotal: 1,
+        }),
+      ]);
     });
 
     it('lets an admin award points in another lecturer group', async () => {

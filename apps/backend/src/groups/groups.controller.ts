@@ -17,11 +17,11 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type {
+  AwardPointsResponse,
   GroupCatalogItemDto,
   GroupDto,
   GroupStudentDto,
   GroupStudentsImportReport,
-  PointTransactionDto,
 } from '@gamification/shared';
 import { Auth } from '../auth/auth.decorator';
 import type { AuthenticatedRequest } from '../auth/jwt-auth.guard';
@@ -86,7 +86,7 @@ export class GroupsController {
     @Req() req: AuthenticatedRequest,
     @Param('id') rawId: string,
     @Param('studentId') rawStudentId: string,
-  ): Promise<PointTransactionDto> {
+  ): Promise<AwardPointsResponse> {
     if (!req.is('application/json')) {
       throw new UnsupportedMediaTypeException('Content-Type must be application/json');
     }

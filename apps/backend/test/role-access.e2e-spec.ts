@@ -20,8 +20,8 @@ import {
   type GroupRecord,
   type GroupStudentRecord,
   type ImportGroupStudentsResult,
+  type AwardPointsInsertResult,
   type InsertPointTransactionData,
-  type PointTransactionRecord,
   type UpdateGroupData,
   type User,
   type UserSummary,
@@ -230,15 +230,18 @@ class FakeGroupsRepository extends GroupsRepository {
     return this.members.get(groupId)?.has(studentId) ?? false;
   }
 
-  async insertPointTransaction(data: InsertPointTransactionData): Promise<PointTransactionRecord> {
+  async insertPointTransaction(data: InsertPointTransactionData): Promise<AwardPointsInsertResult> {
     return {
-      id: randomUUID(),
-      groupId: data.groupId,
-      studentId: data.studentId,
-      awardedBy: data.awardedBy,
-      amount: data.amount,
-      comment: data.comment,
-      createdAt: new Date(),
+      transaction: {
+        id: randomUUID(),
+        groupId: data.groupId,
+        studentId: data.studentId,
+        awardedBy: data.awardedBy,
+        amount: data.amount,
+        comment: data.comment,
+        createdAt: new Date(),
+      },
+      pointsTotal: data.amount,
     };
   }
 
