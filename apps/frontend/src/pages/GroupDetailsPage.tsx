@@ -265,7 +265,7 @@ function GroupStudentsPanel({ students }: { students: readonly GroupStudentDto[]
           <p className="group-view__empty-title">Brak studentów w grupie</p>
           <p className="group-view__empty-text">
             Do tej grupy nie przypisano jeszcze studentów. Dodaj ich przyciskiem „Import studentów z
-            CSV” – listę uczestników pobierzesz z USOS.
+            CSV” – wystarczy plik z kolumną login albo eksport ocen z Moodle (Numer ID i E-mail).
           </p>
         </div>
       ) : (

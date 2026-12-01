@@ -40,7 +40,7 @@ export function importSummaryType(
 }
 
 /**
- * Toast text after a group import, e.g. "Zaimportowano 6 studentów." plus what was skipped:
+ * Toast text after a group import, e.g. "Zaimportowano 6 studentów." plus new accounts,
  * students already in the group, staff accounts (lecturers and admins), logins repeated in the file and rejected rows.
  */
 export function importSummary(report: GroupStudentsImportReport): string {
@@ -49,6 +49,7 @@ export function importSummary(report: GroupStudentsImportReport): string {
       ? `Zaimportowano ${report.added} ${report.added === 1 ? 'studenta' : 'studentów'}.`
       : 'Nie dodano nowych studentów.',
   ];
+  if (report.createdAccounts > 0) parts.push(`Utworzono konta: ${report.createdAccounts}.`);
   if (report.alreadyInGroup > 0) parts.push(`Już w grupie: ${report.alreadyInGroup}.`);
   if (report.notStudentLogins.length > 0) {
     parts.push(`Pominięte konta pracowników: ${report.notStudentLogins.length}.`);

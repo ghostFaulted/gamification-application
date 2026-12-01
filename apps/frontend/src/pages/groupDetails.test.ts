@@ -104,6 +104,12 @@ describe('importSummary', () => {
     expect(importSummary({ ...empty, added: 1 })).toBe('Zaimportowano 1 studenta.');
   });
 
+  it('mentions newly created accounts when any were added', () => {
+    expect(importSummary({ ...empty, added: 3, createdAccounts: 2 })).toBe(
+      'Zaimportowano 3 studentów. Utworzono konta: 2.',
+    );
+  });
+
   it('lists what was skipped', () => {
     expect(
       importSummary({

@@ -113,7 +113,8 @@ export function LecturerGroupsPage() {
             {isAdmin ? 'Brak grup' : 'Nie masz jeszcze żadnych grup'}
           </h2>
           <p className="groups__empty-text">
-            Utwórz grupę zajęciową, a potem zaimportuj do niej listę studentów z USOS.
+            Utwórz grupę zajęciową, a potem zaimportuj do niej listę studentów z pliku CSV (kolumna
+            login albo eksport Moodle).
           </p>
           <ButtonLink to={GROUP_NEW_PATH}>Utwórz pierwszą grupę</ButtonLink>
         </section>
@@ -130,7 +131,8 @@ export function LecturerGroupsPage() {
       )}
 
       <Alert type="info">
-        Listę uczestników zajęć pobierzesz z USOS jako plik CSV i zaimportujesz do wybranej grupy.
+        Listę uczestników zaimportujesz z pliku CSV: kolumna login albo eksport ocen z Moodle (Numer
+        ID i E-mail).
       </Alert>
 
       {pendingDelete && (
@@ -188,7 +190,7 @@ function GroupCard({ group, onDelete }: { group: GroupDto; onDelete: () => void 
           <UsersIcon className="group-card__icon" />
           <p className="group-card__empty-title">Brak studentów w grupie</p>
           <p className="group-card__empty-text">
-            Zaimportuj listę uczestników z pliku CSV pobranego z USOS.
+            Zaimportuj listę uczestników z pliku CSV (kolumna login albo eksport Moodle).
           </p>
           <ButtonLink
             to={groupImportPath(group.id)}

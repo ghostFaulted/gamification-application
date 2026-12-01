@@ -152,11 +152,12 @@ export function ImportPage({ onBack, group }: ImportPageProps) {
           <li>format .csv, maksymalnie 5 MB,</li>
           <li>kodowanie UTF-8,</li>
           <li>
-            pierwszy wiersz to nagłówek z kolumną <code>login</code>,
+            pierwszy wiersz to nagłówek z kolumną <code>login</code> albo eksport ocen z Moodle z
+            kolumnami <code>Numer ID</code> i <code>E-mail</code> (bez kolumny <code>login</code>),
           </li>
           <li>
-            kolumny oddzielone przecinkiem lub średnikiem, np. <code>login,imie</code> albo{' '}
-            <code>login;imie</code>.
+            kolumny oddzielone przecinkiem lub średnikiem; w eksporcie Moodle kolumny z punktami są
+            pomijane.
           </li>
         </ul>
 
@@ -194,7 +195,7 @@ export function ImportPage({ onBack, group }: ImportPageProps) {
                   Przeciągnij plik CSV tutaj lub kliknij, aby wybrać
                 </span>
                 <span className="import__drop-hint">
-                  Obsługiwany format: .csv (UTF-8), maks. 5 MB
+                  Obsługiwany format: .csv (UTF-8), kolumna login albo eksport Moodle, maks. 5 MB
                 </span>
               </>
             )}
@@ -202,7 +203,7 @@ export function ImportPage({ onBack, group }: ImportPageProps) {
               id="import-file"
               className="import__input"
               type="file"
-              accept=".csv"
+              accept=".csv,text/csv"
               disabled={isSubmitting}
               onChange={(e) => {
                 selectFile(e.target.files?.[0]);
@@ -349,8 +350,16 @@ function GroupImportSummary({
           <dd className="import__stat-value import__stat-value--success">{report.added}</dd>
         </div>
         <div className="import__stat">
+          <dt>Nowe konta</dt>
+          <dd className="import__stat-value">{report.createdAccounts}</dd>
+        </div>
+        <div className="import__stat">
           <dt>Już w grupie</dt>
           <dd className="import__stat-value">{report.alreadyInGroup}</dd>
+        </div>
+        <div className="import__stat">
+          <dt>Konta pracowników</dt>
+          <dd className="import__stat-value">{report.notStudentLogins.length}</dd>
         </div>
         <div className="import__stat">
           <dt>Błędne wiersze</dt>

@@ -213,7 +213,9 @@ describe('GroupDetailsPage', () => {
     chooseFile(new File(['login\ns500003\n'], 'grupa.csv', { type: 'text/csv' }));
 
     expect(await screen.findByRole('heading', { name: 'Lista studentów (3)' })).toBeTruthy();
-    const successToast = screen.getByText('Zaimportowano 1 studenta. Już w grupie: 2.');
+    const successToast = screen.getByText(
+      'Zaimportowano 1 studenta. Utworzono konta: 1. Już w grupie: 2.',
+    );
     expect(successToast.closest('.ui-alert')?.className).toContain('ui-alert--success');
     expect(successToast.closest('.ui-alert')?.getAttribute('role')).toBe('status');
     const importCall = fetchMock.mock.calls.find(([url]) => url === IMPORT_URL);
@@ -242,7 +244,9 @@ describe('GroupDetailsPage', () => {
 
     chooseFile(new File(['login\ns500003\n'], 'grupa.csv', { type: 'text/csv' }));
 
-    expect(await screen.findByText('Zaimportowano 1 studenta. Już w grupie: 2.')).toBeTruthy();
+    expect(
+      await screen.findByText('Zaimportowano 1 studenta. Utworzono konta: 1. Już w grupie: 2.'),
+    ).toBeTruthy();
     expect((await screen.findByRole('alert')).textContent).toBe(
       'Nie udało się odświeżyć listy studentów.',
     );
@@ -252,7 +256,9 @@ describe('GroupDetailsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Spróbuj ponownie' }));
 
     expect(await screen.findByRole('heading', { name: 'Lista studentów (3)' })).toBeTruthy();
-    expect(screen.getByText('Zaimportowano 1 studenta. Już w grupie: 2.')).toBeTruthy();
+    expect(
+      screen.getByText('Zaimportowano 1 studenta. Utworzono konta: 1. Już w grupie: 2.'),
+    ).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -275,7 +281,8 @@ describe('GroupDetailsPage', () => {
       () =>
         jsonResponse(400, {
           statusCode: 400,
-          message: 'CSV file is missing required "login" header',
+          message:
+            'CSV file is missing required "login" header (or the Moodle export columns "Numer ID" and "E-mail")',
         }),
     ];
     mockApi(routes);
@@ -286,7 +293,7 @@ describe('GroupDetailsPage', () => {
 
     await waitFor(() =>
       expect(screen.getByRole('alert').textContent).toBe(
-        'Brak nagłówka „login” w pierwszym wierszu pliku.',
+        'Brak wymaganych kolumn. Plik musi mieć kolumnę „login” albo eksport Moodle z kolumnami „Numer ID” i „E-mail”.',
       ),
     );
     expect(screen.getByRole('heading', { name: 'Lista studentów (2)' })).toBeTruthy();
@@ -344,7 +351,7 @@ describe('GroupDetailsPage', () => {
     chooseFile(new File(['login\ns500003\n'], 'grupa.csv', { type: 'text/csv' }));
 
     const toast = await screen.findByText(
-      'Zaimportowano 2 studentów. Już w grupie: 2. Pominięte konta pracowników: 1. Duplikaty w pliku: 1. Błędne wiersze: 1.',
+      'Zaimportowano 2 studentów. Utworzono konta: 1. Już w grupie: 2. Pominięte konta pracowników: 1. Duplikaty w pliku: 1. Błędne wiersze: 1.',
     );
     expect(toast.closest('.ui-alert')?.className).toContain('ui-alert--success');
     expect(toast.closest('.ui-alert')?.getAttribute('role')).toBe('status');
