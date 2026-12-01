@@ -94,9 +94,18 @@ describe('groups.validation', () => {
       comment: 'OK',
     });
     expect(parseAwardPointsBody({ amount: -2 })).toEqual({ amount: -2, comment: null });
+    expect(parseAwardPointsBody({ amount: 0.01 })).toEqual({ amount: 0.01, comment: null });
+    expect(parseAwardPointsBody({ amount: -0.01 })).toEqual({ amount: -0.01, comment: null });
+    // Large 2-dp amounts must not fail the float cent check (was broken with abs tolerance).
+    expect(parseAwardPointsBody({ amount: 67_108_864.01 })).toEqual({
+      amount: 67_108_864.01,
+      comment: null,
+    });
 
     expect(() => parseAwardPointsBody({ amount: 0 })).toThrow(BadRequestException);
+    expect(() => parseAwardPointsBody({ amount: 1e-12 })).toThrow(BadRequestException);
     expect(() => parseAwardPointsBody({ amount: 1.234 })).toThrow(BadRequestException);
+    expect(() => parseAwardPointsBody({ amount: 0.125 })).toThrow(BadRequestException);
     expect(() => parseAwardPointsBody({ amount: Number.NaN })).toThrow(BadRequestException);
     expect(() => parseAwardPointsBody({ amount: MAX_POINTS_AMOUNT_ABS })).toThrow(
       BadRequestException,

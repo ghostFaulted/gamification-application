@@ -171,9 +171,13 @@ function parsePointsAmount(value: unknown): number {
   if (Math.abs(value) >= MAX_POINTS_AMOUNT_ABS) {
     throw new BadRequestException(`amount must have absolute value below ${MAX_POINTS_AMOUNT_ABS}`);
   }
-  const cents = value * 100;
-  const roundedCents = Math.round(cents);
-  if (Math.abs(cents - roundedCents) > 1e-8) {
+  // Compare the rounded cent value with the input (not |cents - round|): float error of
+  // value*100 grows with |value|, so a fixed 1e-8 tolerance wrongly rejects large 2-dp amounts.
+  const roundedCents = Math.round(value * 100);
+  if (roundedCents === 0) {
+    throw new BadRequestException('amount must not be zero');
+  }
+  if (roundedCents / 100 !== value) {
     throw new BadRequestException('amount must have at most 2 decimal places');
   }
   return roundedCents / 100;
