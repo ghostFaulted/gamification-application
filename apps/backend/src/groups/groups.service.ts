@@ -11,6 +11,7 @@ import type {
   GroupCatalogItemDto,
   GroupDto,
   GroupStudentDto,
+  GroupStudentPointsDto,
   GroupStudentsImportReport,
 } from '@gamification/shared';
 import type { AuthUserPayload } from '../auth/token.service';
@@ -130,6 +131,40 @@ export class GroupsService {
       login: record.login,
       assignedAt: record.assignedAt.toISOString(),
       pointsTotal: record.pointsTotal,
+    }));
+  }
+
+  /**
+   * Students of the group with pointsTotal and chronological transaction history.
+   * GroupAccessGuard already checked ownership when used from the controller.
+   */
+  async listGroupPoints(actor: AuthUserPayload, groupId: string): Promise<GroupStudentPointsDto[]> {
+    await this.findOwnedOrAdminGroup(actor, groupId);
+
+    const [students, transactions] = await Promise.all([
+      this.repository.findGroupStudents(groupId),
+      this.repository.findGroupPointTransactions(groupId),
+    ]);
+
+    const historyByStudent = new Map<string, GroupStudentPointsDto['transactions']>();
+    for (const tx of transactions) {
+      const list = historyByStudent.get(tx.studentId) ?? [];
+      list.push({
+        id: tx.id,
+        amount: tx.amount,
+        comment: tx.comment,
+        awardedBy: tx.awardedBy,
+        awardedByLogin: tx.awardedByLogin,
+        createdAt: tx.createdAt.toISOString(),
+      });
+      historyByStudent.set(tx.studentId, list);
+    }
+
+    return students.map((student) => ({
+      studentId: student.id,
+      login: student.login,
+      pointsTotal: student.pointsTotal,
+      transactions: historyByStudent.get(student.id) ?? [],
     }));
   }
 

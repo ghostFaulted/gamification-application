@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Role } from '@gamification/shared';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { db } from './client.js';
 import {
   classifyImportedStudents,
@@ -105,6 +106,17 @@ export interface InsertPointTransactionData {
 export interface AwardPointsInsertResult {
   transaction: PointTransactionRecord;
   pointsTotal: number;
+}
+
+/** One point_transactions row with the awarding user's login (null if deleted). */
+export interface GroupPointTransactionRecord {
+  id: string;
+  studentId: string;
+  amount: number;
+  comment: string | null;
+  awardedBy: string | null;
+  awardedByLogin: string | null;
+  createdAt: Date;
 }
 
 export class GroupNotFoundError extends Error {
@@ -349,6 +361,36 @@ export async function insertPointTransaction(
   });
 }
 
+/**
+ * All point transactions of a group, oldest first (then by id).
+ * awardedByLogin is null when the awarding account was deleted (ON DELETE SET NULL).
+ */
+export async function findGroupPointTransactions(
+  groupId: string,
+  database: AppDatabase = db,
+): Promise<GroupPointTransactionRecord[]> {
+  const awardedByUsers = alias(users, 'awarded_by_users');
+  const rows = await database
+    .select({
+      id: pointTransactions.id,
+      studentId: pointTransactions.studentId,
+      amount: pointTransactions.amount,
+      comment: pointTransactions.comment,
+      awardedBy: pointTransactions.awardedBy,
+      awardedByLogin: awardedByUsers.login,
+      createdAt: pointTransactions.createdAt,
+    })
+    .from(pointTransactions)
+    .leftJoin(awardedByUsers, eq(pointTransactions.awardedBy, awardedByUsers.id))
+    .where(eq(pointTransactions.groupId, groupId))
+    .orderBy(asc(pointTransactions.createdAt), asc(pointTransactions.id));
+
+  return rows.map((row) => ({
+    ...row,
+    amount: Number(row.amount),
+  }));
+}
+
 export abstract class GroupsRepository {
   abstract findUserById(id: string): Promise<UserSummary | null>;
   abstract findCourses(): Promise<CourseRecord[]>;
@@ -365,6 +407,7 @@ export abstract class GroupsRepository {
   abstract insertPointTransaction(
     data: InsertPointTransactionData,
   ): Promise<AwardPointsInsertResult>;
+  abstract findGroupPointTransactions(groupId: string): Promise<GroupPointTransactionRecord[]>;
   abstract importStudents(
     groupId: string,
     logins: readonly string[],
@@ -558,6 +601,10 @@ export class DrizzleGroupsRepository extends GroupsRepository {
 
   async insertPointTransaction(data: InsertPointTransactionData): Promise<AwardPointsInsertResult> {
     return insertPointTransaction(data);
+  }
+
+  async findGroupPointTransactions(groupId: string): Promise<GroupPointTransactionRecord[]> {
+    return findGroupPointTransactions(groupId);
   }
 
   async importStudents(
