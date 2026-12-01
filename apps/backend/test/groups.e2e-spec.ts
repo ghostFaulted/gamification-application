@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import type { Role } from '@gamification/shared';
 import { Test } from '@nestjs/testing';
+import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
-import { AUTH_COOKIE_NAME } from '../src/auth/auth.constants';
+import { AUTH_COOKIE_NAME, getJwtSecret } from '../src/auth/auth.constants';
 import { RevokedTokensRepository } from '../src/auth/revoked-tokens.repository';
 import { TokenService } from '../src/auth/token.service';
 import {
@@ -686,6 +687,172 @@ describe('Courses and Groups CRUD (e2e)', () => {
       expect(serialized).not.toContain('s500101');
       expect(serialized).not.toContain('studentCount');
       expect(serialized).not.toContain('lecturerId');
+    });
+
+    it('returns 401 for an expired, foreign-signed or malformed session cookie', async () => {
+      const expired = jwt.sign({ login: STUDENT_1.login, role: 'student' }, getJwtSecret(), {
+        subject: STUDENT_1.id,
+        jwtid: randomUUID(),
+        expiresIn: -10,
+      });
+      const foreign = jwt.sign(
+        { login: STUDENT_1.login, role: 'student' },
+        'not-the-server-secret',
+        {
+          subject: STUDENT_1.id,
+          jwtid: randomUUID(),
+          expiresIn: 60,
+        },
+      );
+
+      for (const token of [expired, foreign, 'not-a-jwt']) {
+        await request(app.getHttpServer())
+          .get('/api/groups/catalog')
+          .set('Cookie', `${AUTH_COOKIE_NAME}=${token}`)
+          .expect(401);
+      }
+    });
+
+    it('returns the same full catalog to every signed-in role, regardless of ownership or membership', async () => {
+      const courseRes = await request(app.getHttpServer())
+        .post('/api/courses')
+        .set('Cookie', cookieFor(ADMIN_1))
+        .send({ name: 'Sieci komputerowe', code: 'SK' })
+        .expect(201);
+
+      const ownRes = await request(app.getHttpServer())
+        .post('/api/groups')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ courseId: courseRes.body.id, name: 'Grupa 1' })
+        .expect(201);
+      await request(app.getHttpServer())
+        .post('/api/groups')
+        .set('Cookie', cookieFor(LECTURER_2))
+        .send({ courseId: courseRes.body.id, name: 'Grupa 2' })
+        .expect(201);
+
+      await request(app.getHttpServer())
+        .post(`/api/groups/${ownRes.body.id}/students/import`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .attach('file', Buffer.from(`login\n${STUDENT_1.login}\n`), 'students.csv')
+        .expect(200);
+
+      const bodies = [];
+      for (const user of [STUDENT_1, LECTURER_1, LECTURER_2, ADMIN_1]) {
+        const res = await request(app.getHttpServer())
+          .get('/api/groups/catalog')
+          .set('Cookie', cookieFor(user))
+          .expect(200);
+        bodies.push(res.body);
+      }
+
+      expect(bodies[0].map((item: { name: string }) => item.name)).toEqual(['Grupa 1', 'Grupa 2']);
+      for (const body of bodies.slice(1)) {
+        expect(body).toEqual(bodies[0]);
+      }
+    });
+
+    it('exposes only the catalog fields, even for a group with a description and students', async () => {
+      const courseRes = await request(app.getHttpServer())
+        .post('/api/courses')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ name: 'Bazy danych', code: 'BD', description: 'Opis przedmiotu' })
+        .expect(201);
+      const groupRes = await request(app.getHttpServer())
+        .post('/api/groups')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({
+          courseId: courseRes.body.id,
+          name: 'Grupa 1',
+          semester: '2026/27-Z',
+          description: 'Wewnętrzna notatka prowadzącego',
+        })
+        .expect(201);
+      await request(app.getHttpServer())
+        .post(`/api/groups/${groupRes.body.id}/students/import`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .attach('file', Buffer.from('login\ns500201\n'), 'students.csv')
+        .expect(200);
+
+      const res = await request(app.getHttpServer())
+        .get('/api/groups/catalog')
+        .set('Cookie', cookieFor(STUDENT_1))
+        .expect(200);
+
+      expect(res.body).toHaveLength(1);
+      expect(Object.keys(res.body[0]).sort()).toEqual([
+        'courseCode',
+        'courseId',
+        'courseName',
+        'id',
+        'lecturerLogin',
+        'name',
+        'semester',
+      ]);
+      const serialized = JSON.stringify(res.body);
+      expect(serialized).not.toContain('s500201');
+      expect(serialized).not.toContain('Wewnętrzna notatka');
+      expect(serialized).not.toContain(LECTURER_1.id);
+    });
+
+    it('reflects renamed and deleted groups', async () => {
+      const courseRes = await request(app.getHttpServer())
+        .post('/api/courses')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ name: 'Analiza matematyczna' })
+        .expect(201);
+      const groupRes = await request(app.getHttpServer())
+        .post('/api/groups')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ courseId: courseRes.body.id, name: 'Grupa 1' })
+        .expect(201);
+
+      await request(app.getHttpServer())
+        .patch(`/api/groups/${groupRes.body.id}`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ name: 'Grupa 1A', semester: '2026/27-L' })
+        .expect(200);
+
+      const renamed = await request(app.getHttpServer())
+        .get('/api/groups/catalog')
+        .set('Cookie', cookieFor(STUDENT_1))
+        .expect(200);
+      expect(renamed.body).toEqual([
+        expect.objectContaining({ id: groupRes.body.id, name: 'Grupa 1A', semester: '2026/27-L' }),
+      ]);
+
+      await request(app.getHttpServer())
+        .delete(`/api/groups/${groupRes.body.id}`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(204);
+
+      const afterDelete = await request(app.getHttpServer())
+        .get('/api/groups/catalog')
+        .set('Cookie', cookieFor(STUDENT_1))
+        .expect(200);
+      expect(afterDelete.body).toEqual([]);
+    });
+
+    it('does not let a student reach the roster or group details next to the catalog', async () => {
+      const courseRes = await request(app.getHttpServer())
+        .post('/api/courses')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ name: 'Algorytmy' })
+        .expect(201);
+      const groupRes = await request(app.getHttpServer())
+        .post('/api/groups')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ courseId: courseRes.body.id, name: 'Grupa 1' })
+        .expect(201);
+
+      await request(app.getHttpServer())
+        .get(`/api/groups/${groupRes.body.id}`)
+        .set('Cookie', cookieFor(STUDENT_1))
+        .expect(403);
+      await request(app.getHttpServer())
+        .get(`/api/groups/${groupRes.body.id}/students`)
+        .set('Cookie', cookieFor(STUDENT_1))
+        .expect(403);
     });
   });
 

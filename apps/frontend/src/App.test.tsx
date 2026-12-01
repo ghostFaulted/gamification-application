@@ -5,7 +5,7 @@ import type {
   GroupDto,
   GroupStudentDto,
 } from '@gamification/shared';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from './App';
@@ -189,5 +189,35 @@ describe('student group catalog routes', () => {
 
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/lecturer'));
     expect(await screen.findByRole('heading', { level: 1, name: 'Moje grupy' })).toBeTruthy();
+  });
+
+  it('marks the student "Grupy" link as the current page', async () => {
+    stubGroupView();
+    renderAt('/student', studentUser);
+
+    const nav = await screen.findByRole('navigation', { name: 'Nawigacja studenta' });
+    expect(within(nav).getByRole('link', { name: 'Grupy' }).getAttribute('aria-current')).toBe(
+      'page',
+    );
+  });
+
+  it('does not show the student navigation to a lecturer or an admin', async () => {
+    stubGroupView();
+    renderAt('/lecturer', lecturer);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Moje grupy' })).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Nawigacja studenta' })).toBeNull();
+    cleanup();
+
+    renderAt('/lecturer', admin);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Grupy' })).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Nawigacja studenta' })).toBeNull();
+  });
+
+  it('sends an admin from /student to their start page', async () => {
+    stubGroupView();
+    renderAt('/student', admin);
+
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/admin'));
+    expect(screen.queryByRole('heading', { level: 1, name: 'Grupy zajęciowe' })).toBeNull();
   });
 });

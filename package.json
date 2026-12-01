@@ -12,6 +12,7 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm --filter @gamification/backend test && pnpm --filter @gamification/frontend test",
+    "test:coverage": "pnpm --filter @gamification/backend test:coverage && pnpm --filter @gamification/frontend test:coverage",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check ."

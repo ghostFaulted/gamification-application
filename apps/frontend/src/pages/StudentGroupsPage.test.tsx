@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { GroupCatalogItemDto } from '@gamification/shared';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { jsonResponse, mockApi } from '../test/api';
@@ -104,5 +104,60 @@ describe('StudentGroupsPage', () => {
 
     expect(await screen.findByText(bd.name)).toBeTruthy();
     expect(screen.getByRole('status').textContent).toBe('1 grupa zajęciowa');
+  });
+
+  it.each([
+    [2, '2 grupy zajęciowe'],
+    [5, '5 grup zajęciowych'],
+    [12, '12 grup zajęciowych'],
+    [22, '22 grupy zajęciowe'],
+  ])('announces %i groups as "%s"', async (count, label) => {
+    const groups = Array.from({ length: count }, (_, i) => ({
+      ...bd,
+      id: `group-${i}`,
+      name: `Bazy danych – gr. ${i + 1}`,
+    }));
+    mockApi({ 'GET /api/groups/catalog': [() => jsonResponse(200, groups)] });
+    renderPage();
+
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(label));
+    expect(screen.getAllByRole('listitem')).toHaveLength(count);
+  });
+
+  it('shows the session message when the catalog answers 401', async () => {
+    mockApi({
+      'GET /api/groups/catalog': [
+        () => jsonResponse(401, { statusCode: 401, message: 'Unauthorized' }),
+      ],
+    });
+    renderPage();
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Sesja wygasła. Zaloguj się ponownie.',
+    );
+    expect(screen.queryByRole('heading', { name: 'Brak grup' })).toBeNull();
+  });
+
+  it('shows the connection error when the network request fails', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderPage();
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Brak połączenia z serwerem. Spróbuj ponownie później.',
+    );
+    expect(screen.getByRole('button', { name: 'Spróbuj ponownie' })).toBeTruthy();
+  });
+
+  it('only reads the catalog and sends no other requests', async () => {
+    const fetchMock = mockApi({ 'GET /api/groups/catalog': [() => jsonResponse(200, [po1, bd])] });
+    renderPage();
+
+    expect(await screen.findByText(bd.name)).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toBe('/api/groups/catalog');
+    expect(fetchMock.mock.calls[0][1]?.method ?? 'GET').toBe('GET');
   });
 });
