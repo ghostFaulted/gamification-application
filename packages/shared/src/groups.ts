@@ -111,3 +111,28 @@ export interface AwardPointsResponse {
   /** New total for this student in the group after applying `amount` (SQL SUM). */
   pointsTotal: number;
 }
+
+/** One history row from GET /api/groups/:id/points (chronological). */
+export interface PointTransactionHistoryItem {
+  id: string;
+  amount: number;
+  comment: string | null;
+  /** Null if the awarding account was deleted. */
+  awardedBy: string | null;
+  /** Login of the awarding user; null if the account was deleted. */
+  awardedByLogin: string | null;
+  createdAt: string;
+}
+
+/**
+ * One student with total and transaction history in a group
+ * (GET /api/groups/:id/points).
+ */
+export interface GroupStudentPointsDto {
+  studentId: string;
+  login: string;
+  /** SUM(amount) for this student in the group. */
+  pointsTotal: number;
+  /** Awards oldest first. */
+  transactions: PointTransactionHistoryItem[];
+}

@@ -21,6 +21,8 @@ import {
   type GroupStudentRecord,
   type ImportGroupStudentsResult,
   type AwardPointsInsertResult,
+  type GroupPointTransactionRecord,
+  type GroupPointsSnapshot,
   type InsertPointTransactionData,
   type UpdateGroupData,
   type User,
@@ -245,6 +247,14 @@ class FakeGroupsRepository extends GroupsRepository {
     };
   }
 
+  async findGroupPointTransactions(): Promise<GroupPointTransactionRecord[]> {
+    return [];
+  }
+
+  async findGroupPointsSnapshot(): Promise<GroupPointsSnapshot> {
+    return { students: [], transactions: [] };
+  }
+
   async importStudents(
     _groupId: string,
     rawLogins: readonly string[],
@@ -342,6 +352,11 @@ const ROUTES: RouteCase[] = [
     expected: { ...STAFF_ONLY, lecturer: 200, admin: 200 },
   },
   {
+    route: 'GET /api/groups/:id/points',
+    send: (r) => r.get(`/api/groups/${GROUP_ID}/points`),
+    expected: { ...STAFF_ONLY, lecturer: 200, admin: 200 },
+  },
+  {
     route: 'POST /api/groups/:id/students/import',
     send: (r) =>
       r
@@ -363,6 +378,7 @@ const OWNED_GROUP_ROUTES = [
   'PATCH /api/groups/:id',
   'DELETE /api/groups/:id',
   'GET /api/groups/:id/students',
+  'GET /api/groups/:id/points',
   'POST /api/groups/:id/students/import',
   'POST /api/groups/:id/students/:studentId/points',
 ];

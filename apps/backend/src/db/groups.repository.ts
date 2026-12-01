@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Role } from '@gamification/shared';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { db } from './client.js';
 import {
   classifyImportedStudents,
@@ -105,6 +106,23 @@ export interface InsertPointTransactionData {
 export interface AwardPointsInsertResult {
   transaction: PointTransactionRecord;
   pointsTotal: number;
+}
+
+/** One point_transactions row with the awarding user's login (null if deleted). */
+export interface GroupPointTransactionRecord {
+  id: string;
+  studentId: string;
+  amount: number;
+  comment: string | null;
+  awardedBy: string | null;
+  awardedByLogin: string | null;
+  createdAt: Date;
+}
+
+/** Students + history from one REPEATABLE READ snapshot (for GET .../points). */
+export interface GroupPointsSnapshot {
+  students: GroupStudentRecord[];
+  transactions: GroupPointTransactionRecord[];
 }
 
 export class GroupNotFoundError extends Error {
@@ -349,6 +367,55 @@ export async function insertPointTransaction(
   });
 }
 
+/**
+ * All point transactions of a group, oldest first (then by id).
+ * awardedByLogin is null when the awarding account was deleted (ON DELETE SET NULL).
+ */
+export async function findGroupPointTransactions(
+  groupId: string,
+  database: AppDatabase = db,
+): Promise<GroupPointTransactionRecord[]> {
+  const awardedByUsers = alias(users, 'awarded_by_users');
+  const rows = await database
+    .select({
+      id: pointTransactions.id,
+      studentId: pointTransactions.studentId,
+      amount: pointTransactions.amount,
+      comment: pointTransactions.comment,
+      awardedBy: pointTransactions.awardedBy,
+      awardedByLogin: awardedByUsers.login,
+      createdAt: pointTransactions.createdAt,
+    })
+    .from(pointTransactions)
+    .leftJoin(awardedByUsers, eq(pointTransactions.awardedBy, awardedByUsers.id))
+    .where(eq(pointTransactions.groupId, groupId))
+    .orderBy(asc(pointTransactions.createdAt), asc(pointTransactions.id));
+
+  return rows.map((row) => ({
+    ...row,
+    amount: Number(row.amount),
+  }));
+}
+
+/**
+ * Totals and history under one REPEATABLE READ snapshot so a concurrent award cannot
+ * make pointsTotal disagree with transactions (READ COMMITTED would take a new snapshot
+ * per statement).
+ */
+export async function findGroupPointsSnapshot(
+  groupId: string,
+  database: AppDatabase = db,
+): Promise<GroupPointsSnapshot> {
+  return database.transaction(async (tx) => {
+    await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`);
+    // Tx shares select/execute with AppDatabase; $client is only on the pool-backed client.
+    const snapshotDb = tx as unknown as AppDatabase;
+    const students = await findGroupStudents(groupId, snapshotDb);
+    const transactions = await findGroupPointTransactions(groupId, snapshotDb);
+    return { students, transactions };
+  });
+}
+
 export abstract class GroupsRepository {
   abstract findUserById(id: string): Promise<UserSummary | null>;
   abstract findCourses(): Promise<CourseRecord[]>;
@@ -365,6 +432,8 @@ export abstract class GroupsRepository {
   abstract insertPointTransaction(
     data: InsertPointTransactionData,
   ): Promise<AwardPointsInsertResult>;
+  abstract findGroupPointTransactions(groupId: string): Promise<GroupPointTransactionRecord[]>;
+  abstract findGroupPointsSnapshot(groupId: string): Promise<GroupPointsSnapshot>;
   abstract importStudents(
     groupId: string,
     logins: readonly string[],
@@ -558,6 +627,14 @@ export class DrizzleGroupsRepository extends GroupsRepository {
 
   async insertPointTransaction(data: InsertPointTransactionData): Promise<AwardPointsInsertResult> {
     return insertPointTransaction(data);
+  }
+
+  async findGroupPointTransactions(groupId: string): Promise<GroupPointTransactionRecord[]> {
+    return findGroupPointTransactions(groupId);
+  }
+
+  async findGroupPointsSnapshot(groupId: string): Promise<GroupPointsSnapshot> {
+    return findGroupPointsSnapshot(groupId);
   }
 
   async importStudents(

@@ -21,6 +21,7 @@ import type {
   GroupCatalogItemDto,
   GroupDto,
   GroupStudentDto,
+  GroupStudentPointsDto,
   GroupStudentsImportReport,
 } from '@gamification/shared';
 import { Auth } from '../auth/auth.decorator';
@@ -77,6 +78,16 @@ export class GroupsController {
   ): Promise<GroupStudentDto[]> {
     const id = parseUuid(rawId, 'id');
     return this.groupsService.listGroupStudents(requireUser(req), id);
+  }
+
+  @Get(':id/points')
+  @UseGuards(GroupAccessGuard)
+  listGroupPoints(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') rawId: string,
+  ): Promise<GroupStudentPointsDto[]> {
+    const id = parseUuid(rawId, 'id');
+    return this.groupsService.listGroupPoints(requireUser(req), id);
   }
 
   @Post(':id/students/:studentId/points')
