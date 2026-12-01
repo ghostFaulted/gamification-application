@@ -141,10 +141,8 @@ export class GroupsService {
   async listGroupPoints(actor: AuthUserPayload, groupId: string): Promise<GroupStudentPointsDto[]> {
     await this.findOwnedOrAdminGroup(actor, groupId);
 
-    const [students, transactions] = await Promise.all([
-      this.repository.findGroupStudents(groupId),
-      this.repository.findGroupPointTransactions(groupId),
-    ]);
+    // One REPEATABLE READ snapshot: totals and history stay consistent under concurrent awards.
+    const { students, transactions } = await this.repository.findGroupPointsSnapshot(groupId);
 
     const historyByStudent = new Map<string, GroupStudentPointsDto['transactions']>();
     for (const tx of transactions) {

@@ -110,6 +110,9 @@ class FakeGroupsRepository extends GroupsRepository {
   findGroupPointTransactions(): never {
     throw new Error('Not used in these tests');
   }
+  findGroupPointsSnapshot(): never {
+    throw new Error('Not used in these tests');
+  }
 }
 
 describe('POST /api/groups/:id/students/import (e2e)', () => {

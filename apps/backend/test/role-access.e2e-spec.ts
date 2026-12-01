@@ -22,6 +22,7 @@ import {
   type ImportGroupStudentsResult,
   type AwardPointsInsertResult,
   type GroupPointTransactionRecord,
+  type GroupPointsSnapshot,
   type InsertPointTransactionData,
   type UpdateGroupData,
   type User,
@@ -248,6 +249,10 @@ class FakeGroupsRepository extends GroupsRepository {
 
   async findGroupPointTransactions(): Promise<GroupPointTransactionRecord[]> {
     return [];
+  }
+
+  async findGroupPointsSnapshot(): Promise<GroupPointsSnapshot> {
+    return { students: [], transactions: [] };
   }
 
   async importStudents(

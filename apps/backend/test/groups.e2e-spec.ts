@@ -23,6 +23,7 @@ import {
   type ImportGroupStudentsResult,
   type AwardPointsInsertResult,
   type GroupPointTransactionRecord,
+  type GroupPointsSnapshot,
   type InsertPointTransactionData,
   type PointTransactionRecord,
   type UpdateGroupData,
@@ -260,6 +261,13 @@ class InMemoryGroupsRepository extends GroupsRepository {
         awardedByLogin: row.awardedBy ? (this.users.get(row.awardedBy)?.login ?? null) : null,
         createdAt: row.createdAt,
       }));
+  }
+
+  async findGroupPointsSnapshot(groupId: string): Promise<GroupPointsSnapshot> {
+    return {
+      students: await this.findGroupStudents(groupId),
+      transactions: await this.findGroupPointTransactions(groupId),
+    };
   }
 
   async importStudents(
@@ -1505,6 +1513,12 @@ describe('Courses and Groups CRUD (e2e)', () => {
         .set('Cookie', cookieFor(ADMIN_1))
         .send({ amount: -0.5, comment: 'Korekta' })
         .expect(201);
+
+      // Distinct timestamps so order is not tied to random UUID tie-break when createdAt collides.
+      const awards = repository.pointTransactions.filter((row) => row.groupId === groupId);
+      expect(awards).toHaveLength(2);
+      awards[0].createdAt = new Date('2026-01-01T10:00:00.000Z');
+      awards[1].createdAt = new Date('2026-01-01T10:00:01.000Z');
 
       const res = await request(app.getHttpServer())
         .get(`/api/groups/${groupId}/points`)

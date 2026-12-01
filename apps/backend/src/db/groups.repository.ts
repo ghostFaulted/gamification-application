@@ -119,6 +119,12 @@ export interface GroupPointTransactionRecord {
   createdAt: Date;
 }
 
+/** Students + history from one REPEATABLE READ snapshot (for GET .../points). */
+export interface GroupPointsSnapshot {
+  students: GroupStudentRecord[];
+  transactions: GroupPointTransactionRecord[];
+}
+
 export class GroupNotFoundError extends Error {
   constructor() {
     super('Group not found');
@@ -391,6 +397,25 @@ export async function findGroupPointTransactions(
   }));
 }
 
+/**
+ * Totals and history under one REPEATABLE READ snapshot so a concurrent award cannot
+ * make pointsTotal disagree with transactions (READ COMMITTED would take a new snapshot
+ * per statement).
+ */
+export async function findGroupPointsSnapshot(
+  groupId: string,
+  database: AppDatabase = db,
+): Promise<GroupPointsSnapshot> {
+  return database.transaction(async (tx) => {
+    await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`);
+    // Tx shares select/execute with AppDatabase; $client is only on the pool-backed client.
+    const snapshotDb = tx as unknown as AppDatabase;
+    const students = await findGroupStudents(groupId, snapshotDb);
+    const transactions = await findGroupPointTransactions(groupId, snapshotDb);
+    return { students, transactions };
+  });
+}
+
 export abstract class GroupsRepository {
   abstract findUserById(id: string): Promise<UserSummary | null>;
   abstract findCourses(): Promise<CourseRecord[]>;
@@ -408,6 +433,7 @@ export abstract class GroupsRepository {
     data: InsertPointTransactionData,
   ): Promise<AwardPointsInsertResult>;
   abstract findGroupPointTransactions(groupId: string): Promise<GroupPointTransactionRecord[]>;
+  abstract findGroupPointsSnapshot(groupId: string): Promise<GroupPointsSnapshot>;
   abstract importStudents(
     groupId: string,
     logins: readonly string[],
@@ -605,6 +631,10 @@ export class DrizzleGroupsRepository extends GroupsRepository {
 
   async findGroupPointTransactions(groupId: string): Promise<GroupPointTransactionRecord[]> {
     return findGroupPointTransactions(groupId);
+  }
+
+  async findGroupPointsSnapshot(groupId: string): Promise<GroupPointsSnapshot> {
+    return findGroupPointsSnapshot(groupId);
   }
 
   async importStudents(
