@@ -21,5 +21,28 @@ jobs:
       - name: Build
         run: pnpm build
       # Backend e2e and unit tests use in-memory fakes (no Postgres or LDAP).
-      - name: Test
-        run: pnpm test
+      - name: Test with coverage
+        run: pnpm test:coverage
+      - name: Coverage summary
+        if: ${{ !cancelled() }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const rows = ["| App | Statements | Branches | Functions | Lines |", "| --- | --- | --- | --- | --- |"];
+            for (const app of ["backend", "frontend"]) {
+              const file = `apps/${app}/coverage/coverage-summary.json`;
+              if (!fs.existsSync(file)) continue;
+              const t = JSON.parse(fs.readFileSync(file, "utf8")).total;
+              rows.push(`| ${app} | ${["statements", "branches", "functions", "lines"].map((k) => t[k].pct + "%").join(" | ")} |`);
+            }
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, "## Coverage\n\n" + rows.join("\n") + "\n");
+          '
+      - name: Upload coverage reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: |
+            apps/backend/coverage/
+            apps/frontend/coverage/
+          if-no-files-found: ignore
