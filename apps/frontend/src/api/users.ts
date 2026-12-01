@@ -8,8 +8,18 @@ export class ImportError extends Error {}
 
 // Known backend messages (CsvParserService, multer, RolesGuard) mapped to Polish.
 const translations: Array<[RegExp, string]> = [
+  [
+    /missing required "login" header \(or the Moodle export columns "Numer ID" and "E-mail"\)/i,
+    'Brak wymaganych kolumn. Plik musi mieć kolumnę „login” albo eksport Moodle z kolumnami „Numer ID” i „E-mail”.',
+  ],
   [/missing required "login" header/i, 'Brak nagłówka „login” w pierwszym wierszu pliku.'],
+  [
+    /duplicate "Numer ID" or "E-mail" header/i,
+    'Plik zawiera więcej niż jedną kolumnę „Numer ID” lub „E-mail”.',
+  ],
   [/duplicate "login" header/i, 'Plik zawiera więcej niż jedną kolumnę „login”.'],
+  [/^E-mail is empty$/i, 'Pusty adres e-mail.'],
+  [/^E-mail is not a valid address$/i, 'E-mail nie jest poprawnym adresem.'],
   [/CSV file is empty/i, 'Plik CSV jest pusty.'],
   [/CSV file is required/i, 'Nie wybrano pliku CSV.'],
   [/Malformed CSV/i, 'Nieprawidłowy format pliku CSV.'],

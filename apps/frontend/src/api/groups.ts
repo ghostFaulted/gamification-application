@@ -77,7 +77,10 @@ export function groupErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 403) return 'Nie masz dostępu do tej grupy.';
     if (error.status === 404) return 'Grupa nie istnieje lub została usunięta.';
-    if (error.status === 400 && /\bid\b/i.test(error.message)) return 'Nieprawidłowy adres grupy.';
+    // Not a bare /\bid\b/: Moodle import errors mention the "Numer ID" column.
+    if (error.status === 400 && /id must be a valid UUID/i.test(error.message)) {
+      return 'Nieprawidłowy adres grupy.';
+    }
     return translateImportMessage(error.message);
   }
   return 'Wystąpił nieoczekiwany błąd. Spróbuj ponownie.';
