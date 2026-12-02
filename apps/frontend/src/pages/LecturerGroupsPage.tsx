@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 import type { GroupDto } from '@gamification/shared';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { userFacingApiError } from '../api/client';
@@ -146,15 +146,28 @@ export function LecturerGroupsPage() {
   );
 }
 
+function isCardChrome(target: EventTarget | null): boolean {
+  return target instanceof Element && Boolean(target.closest('a, button'));
+}
+
 function GroupCard({ group, onDelete }: { group: GroupDto; onDelete: () => void }) {
+  const navigate = useNavigate();
+  const detailsPath = groupPath(group.id);
   const course = group.courseCode ? `${group.courseName} (${group.courseCode})` : group.courseName;
   const meta = [course, group.semester].filter(Boolean).join(' · ');
 
+  function handleCardClick(event: MouseEvent<HTMLElement>) {
+    if (event.defaultPrevented || event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (isCardChrome(event.target)) return;
+    void navigate(detailsPath);
+  }
+
   return (
-    <article className="group-card">
+    <article className="group-card" onClick={handleCardClick}>
       <div className="group-card__top">
         <h2 className="group-card__name">
-          <Link to={groupPath(group.id)} className="group-card__link">
+          <Link to={detailsPath} className="group-card__link">
             {group.name}
           </Link>
         </h2>

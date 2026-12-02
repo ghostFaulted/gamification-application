@@ -108,6 +108,7 @@
 }
 
 .group-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -115,6 +116,20 @@
   border: 1px solid var(--color-divider);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.group-card:hover {
+  border-color: var(--color-brand);
+  box-shadow: var(--shadow-card);
+}
+
+.group-card:has(.group-card__link:focus-visible) {
+  border-color: var(--color-brand);
+  box-shadow: var(--focus-ring);
 }
 
 .group-card__top {
@@ -131,11 +146,20 @@
   word-break: break-word;
 }
 
-/* Opens the group view (SCRUM-78). */
+/* Opens the group view (SCRUM-78). Stretched ::after covers the card so the
+   whole tile is one link; actions sit above it and stay independently clickable. */
 .group-card__link {
   color: inherit;
   text-decoration: none;
   cursor: pointer;
+}
+
+.group-card__link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: var(--radius-lg);
 }
 
 .group-card__link:hover {
@@ -143,13 +167,17 @@
   text-decoration: underline;
 }
 
+.group-card__link:focus {
+  outline: none;
+}
+
 .group-card__link:focus-visible {
   outline: none;
-  border-radius: var(--radius-md);
-  box-shadow: var(--focus-ring);
 }
 
 .group-card__actions {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-shrink: 0;
   flex-wrap: wrap;
@@ -195,6 +223,11 @@
   text-align: center;
 }
 
+.group-card__empty .ui-button {
+  position: relative;
+  z-index: 2;
+}
+
 .group-card__empty-title {
   margin: 0;
   font: var(--font-label-s);
@@ -216,6 +249,10 @@
 @media (prefers-reduced-motion: reduce) {
   .groups__spinner {
     animation: none;
+  }
+
+  .group-card {
+    transition: none;
   }
 }
 

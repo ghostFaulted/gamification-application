@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import type { GroupDto, GroupStudentDto } from '@gamification/shared';
+import type { AwardPointsResponse, GroupDto, GroupStudentDto } from '@gamification/shared';
 import { Link, useNavigate } from 'react-router';
 import { fetchGroup, fetchGroupStudents, importGroupStudents } from '../api/groups';
+import { AwardPointsDialog } from '../components/AwardPointsDialog';
 import { DeleteGroupDialog } from '../components/DeleteGroupDialog';
 import { ImportError, validateCsvFile } from '../api/users';
 import { GroupStudentsTable } from '../components/GroupStudentsTable';
 import { Alert, Button, ButtonLink } from '../components/ui';
 import { AlertCircleIcon, SpinnerIcon } from '../components/ui/icons';
+import { awardSuccessToast } from '../points';
 import { GROUPS_LIST_PATH } from '../routes/roles';
 import {
   groupMeta,
@@ -43,6 +45,7 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
   const [refreshError, setRefreshError] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [awardTarget, setAwardTarget] = useState<GroupStudentDto | null>(null);
   const navigate = useNavigate();
   const fileInput = useRef<HTMLInputElement>(null);
   const refreshAbort = useRef<AbortController | null>(null);
@@ -128,6 +131,23 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
             : 'Nie udało się zaimportować pliku. Spróbuj ponownie.',
       });
     }
+  }
+
+  function handleAwarded(result: AwardPointsResponse) {
+    const login = awardTarget?.login ?? '';
+    setState((current) => {
+      if (current.status !== 'ready') return current;
+      return {
+        ...current,
+        students: current.students.map((student) =>
+          student.id === result.studentId
+            ? { ...student, pointsTotal: result.pointsTotal }
+            : student,
+        ),
+      };
+    });
+    setAwardTarget(null);
+    setToast({ type: 'success', message: awardSuccessToast(result.amount, login) });
   }
 
   return (
@@ -233,7 +253,7 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
             </div>
           )}
 
-          <GroupStudentsPanel students={state.students} />
+          <GroupStudentsPanel students={state.students} onAward={setAwardTarget} />
 
           {deleteOpen && (
             <DeleteGroupDialog
@@ -248,13 +268,28 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
               }}
             />
           )}
+
+          {awardTarget && (
+            <AwardPointsDialog
+              groupId={state.group.id}
+              student={awardTarget}
+              onCancel={() => setAwardTarget(null)}
+              onAwarded={handleAwarded}
+            />
+          )}
         </>
       )}
     </main>
   );
 }
 
-function GroupStudentsPanel({ students }: { students: readonly GroupStudentDto[] }) {
+function GroupStudentsPanel({
+  students,
+  onAward,
+}: {
+  students: readonly GroupStudentDto[];
+  onAward: (student: GroupStudentDto) => void;
+}) {
   return (
     <section className="group-view__panel" aria-labelledby="group-students-title">
       <h2 id="group-students-title" className="group-view__panel-title">
@@ -269,7 +304,7 @@ function GroupStudentsPanel({ students }: { students: readonly GroupStudentDto[]
           </p>
         </div>
       ) : (
-        <GroupStudentsTable students={students} />
+        <GroupStudentsTable students={students} onAward={onAward} />
       )}
     </section>
   );

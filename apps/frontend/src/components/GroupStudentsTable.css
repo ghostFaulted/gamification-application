@@ -15,6 +15,7 @@
   padding: 10px var(--space-3);
   text-align: left;
   border-top: 1px solid var(--color-divider);
+  vertical-align: middle;
 }
 
 .students-table th {
@@ -33,7 +34,23 @@
   word-break: break-all;
 }
 
-.students-table__status {
-  width: 47%;
-  color: var(--color-text-muted);
+.students-table__points {
+  width: 6rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.students-table th.students-table__points,
+.students-table td.students-table__points {
+  text-align: center;
+}
+
+.students-table__actions {
+  width: 9rem;
+  white-space: nowrap;
+}
+
+.students-table .students-table__award {
+  min-height: 0;
+  padding: var(--space-1) var(--space-3);
 }

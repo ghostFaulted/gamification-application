@@ -8,7 +8,10 @@ export interface DialogProps {
   children: ReactNode;
   confirmLabel: string;
   confirmLoading?: boolean;
+  confirmDisabled?: boolean;
   confirmVariant?: 'primary' | 'danger';
+  cancelVariant?: 'secondary' | 'danger-secondary';
+  className?: string;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -23,7 +26,10 @@ export function Dialog({
   children,
   confirmLabel,
   confirmLoading = false,
+  confirmDisabled = false,
   confirmVariant = 'primary',
+  cancelVariant = 'secondary',
+  className,
   onCancel,
   onConfirm,
 }: DialogProps) {
@@ -53,7 +59,7 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
-      className="ui-dialog"
+      className={['ui-dialog', className].filter(Boolean).join(' ')}
       aria-labelledby={titleId}
       aria-describedby={bodyId}
       onCancel={(event) => {
@@ -71,10 +77,15 @@ export function Dialog({
         {children}
       </div>
       <div className="ui-dialog__actions">
-        <Button variant="secondary" onClick={requestCancel} disabled={confirmLoading}>
+        <Button variant={cancelVariant} onClick={requestCancel} disabled={confirmLoading}>
           Anuluj
         </Button>
-        <Button variant={confirmVariant} loading={confirmLoading} onClick={onConfirm}>
+        <Button
+          variant={confirmVariant}
+          loading={confirmLoading}
+          disabled={confirmDisabled}
+          onClick={onConfirm}
+        >
           {confirmLabel}
         </Button>
       </div>
