@@ -109,9 +109,9 @@ describe('GroupDetailsPage', () => {
     ).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: 'Lista studentów (2)' })).toBeTruthy();
     expect(screen.getAllByRole('row').map((row) => row.textContent)).toEqual([
-      'Lp.LoginStatus',
-      '1s500001Dodany 18.11.2026',
-      '2s500002Dodany 18.11.2026',
+      'Lp.LoginPunktyAkcje',
+      '1s5000010+ Przyznaj',
+      '2s5000020+ Przyznaj',
     ]);
 
     const breadcrumb = screen.getByRole('navigation', { name: 'Ścieżka' });
@@ -402,5 +402,76 @@ describe('GroupDetailsPage', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('Nie masz dostępu do tej grupy.');
     expect(screen.getByRole('dialog', { name: 'Usuń grupę' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: group.name })).toBeTruthy();
+  });
+
+  it('shows 0 when pointsTotal is missing and formats a fractional total with a comma', async () => {
+    mockApi({
+      [`GET ${GROUP_URL}`]: [() => jsonResponse(200, { ...group, studentCount: 2 })],
+      [`GET ${STUDENTS_URL}`]: [
+        () => jsonResponse(200, [student(1), { ...student(2), pointsTotal: 12.5 }]),
+      ],
+    });
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+
+    expect(screen.getAllByRole('row').map((row) => row.textContent)).toEqual([
+      'Lp.LoginPunktyAkcje',
+      '1s5000010+ Przyznaj',
+      '2s50000212,5+ Przyznaj',
+    ]);
+  });
+
+  it('awards points, updates the row from pointsTotal and shows a success toast', async () => {
+    const pointsUrl = `${STUDENTS_URL}/${student(1).id}/points`;
+    mockApi({
+      ...okGroup(),
+      [`POST ${pointsUrl}`]: [
+        () =>
+          jsonResponse(201, {
+            id: 'tx-1',
+            studentId: student(1).id,
+            amount: 1.5,
+            comment: null,
+            awardedBy: group.lecturerId,
+            createdAt: '2026-12-01T01:00:00.000Z',
+            pointsTotal: 1.5,
+          }),
+      ],
+    });
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Przyznaj punkty studentowi s500001' }));
+    expect(await screen.findByRole('dialog', { name: 'Przyznaj punkty' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '1,5' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Przyznaj' }));
+
+    expect(await screen.findByText('Przyznano 1,5 pkt studentowi s500001')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getAllByRole('row').map((row) => row.textContent)).toEqual([
+      'Lp.LoginPunktyAkcje',
+      '1s5000011,5+ Przyznaj',
+      '2s5000020+ Przyznaj',
+    ]);
+  });
+
+  it('keeps the award modal open when the API returns an error', async () => {
+    const pointsUrl = `${STUDENTS_URL}/${student(1).id}/points`;
+    mockApi({
+      ...okGroup(),
+      [`POST ${pointsUrl}`]: [() => jsonResponse(404, { statusCode: 404, message: 'Not found' })],
+    });
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Przyznaj punkty studentowi s500001' }));
+    fireEvent.click(await screen.findByRole('button', { name: '1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Przyznaj' }));
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Nie znaleziono grupy lub studenta.',
+    );
+    expect(screen.getByRole('dialog', { name: 'Przyznaj punkty' })).toBeTruthy();
+    expect(screen.getAllByRole('row')[1].textContent).toBe('1s5000010+ Przyznaj');
   });
 });

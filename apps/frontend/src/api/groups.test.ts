@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { ApiError } from './client';
-import { groupErrorMessage } from './groups';
+import { awardPointsErrorMessage, groupErrorMessage } from './groups';
 
 describe('groupErrorMessage', () => {
   it('treats a malformed group id as an invalid group address', () => {
@@ -29,6 +29,28 @@ describe('groupErrorMessage', () => {
     );
     expect(groupErrorMessage(new ApiError(404, 'Not found'))).toBe(
       'Grupa nie istnieje lub została usunięta.',
+    );
+  });
+});
+
+describe('awardPointsErrorMessage', () => {
+  it('maps 400, 403, 404 and a network error to Polish messages', () => {
+    expect(awardPointsErrorMessage(new ApiError(400, 'amount must not be 0'))).toBe(
+      'Nie udało się przyznać punktów. Sprawdź dane i spróbuj ponownie.',
+    );
+    expect(awardPointsErrorMessage(new ApiError(403, 'Forbidden'))).toBe(
+      'Nie masz uprawnień, żeby przyznać punkty w tej grupie.',
+    );
+    expect(awardPointsErrorMessage(new ApiError(404, 'Not found'))).toBe(
+      'Nie znaleziono grupy lub studenta.',
+    );
+    expect(
+      awardPointsErrorMessage(
+        new ApiError(0, 'Brak połączenia z serwerem. Spróbuj ponownie później.'),
+      ),
+    ).toBe('Brak połączenia z serwerem. Spróbuj ponownie później.');
+    expect(awardPointsErrorMessage(new ApiError(500, 'Internal server error'))).toBe(
+      'Nie udało się przyznać punktów. Spróbuj ponownie.',
     );
   });
 });

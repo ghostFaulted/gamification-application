@@ -1,8 +1,17 @@
 import type { GroupStudentDto } from '@gamification/shared';
+import { studentPointsTotal } from '../api/groups';
+import { formatPoints } from '../points';
+import { Button } from './ui';
 import './GroupStudentsTable.css';
 
-/** Students of a group (Figma "06 Grupa po imporcie": Lp., Login, Status). */
-export function GroupStudentsTable({ students }: { students: readonly GroupStudentDto[] }) {
+/** Students of a group: Lp., Login, Punkty, Akcje (SCRUM-93). */
+export function GroupStudentsTable({
+  students,
+  onAward,
+}: {
+  students: readonly GroupStudentDto[];
+  onAward: (student: GroupStudentDto) => void;
+}) {
   return (
     <div className="students-table__wrap">
       <table className="students-table">
@@ -12,7 +21,12 @@ export function GroupStudentsTable({ students }: { students: readonly GroupStude
               Lp.
             </th>
             <th scope="col">Login</th>
-            <th scope="col">Status</th>
+            <th scope="col" className="students-table__points">
+              Punkty
+            </th>
+            <th scope="col" className="students-table__actions">
+              Akcje
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -20,23 +34,23 @@ export function GroupStudentsTable({ students }: { students: readonly GroupStude
             <tr key={student.id}>
               <td className="students-table__index">{index + 1}</td>
               <td className="students-table__login">{student.login}</td>
-              <td className="students-table__status">Dodany {formatDate(student.assignedAt)}</td>
+              <td className="students-table__points">
+                {formatPoints(studentPointsTotal(student))}
+              </td>
+              <td className="students-table__actions">
+                <Button
+                  variant="secondary"
+                  className="students-table__award"
+                  aria-label={`Przyznaj punkty studentowi ${student.login}`}
+                  onClick={() => onAward(student)}
+                >
+                  + Przyznaj
+                </Button>
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
     </div>
   );
-}
-
-const dateFormat = new Intl.DateTimeFormat('pl-PL', {
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric',
-});
-
-/** "18.11.2026" for an ISO timestamp; the raw value if it is not a valid date. */
-function formatDate(iso: string): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? iso : dateFormat.format(date);
 }

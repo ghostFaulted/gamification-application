@@ -1,4 +1,6 @@
 import type {
+  AwardPointsRequest,
+  AwardPointsResponse,
   CourseDto,
   CreateGroupRequest,
   GroupCatalogItemDto,
@@ -35,7 +37,44 @@ export function fetchGroupStudents(
 ): Promise<GroupStudentDto[]> {
   return apiFetch<GroupStudentDto[]>(`/api/groups/${encodeURIComponent(groupId)}/students`, {
     signal,
-  });
+  }).then((students) =>
+    students.map((student) => ({ ...student, pointsTotal: studentPointsTotal(student) })),
+  );
+}
+
+/** Points total shown in the table; a missing or non-finite `pointsTotal` counts as 0. */
+export function studentPointsTotal(student: Pick<GroupStudentDto, 'pointsTotal'>): number {
+  return typeof student.pointsTotal === 'number' && Number.isFinite(student.pointsTotal)
+    ? student.pointsTotal
+    : 0;
+}
+
+/**
+ * POST /api/groups/:groupId/students/:studentId/points.
+ * 201 with the new transaction and `pointsTotal`; 400/403/404 or a network error throw ApiError.
+ */
+export function awardStudentPoints(
+  groupId: string,
+  studentId: string,
+  body: AwardPointsRequest,
+): Promise<AwardPointsResponse> {
+  return apiFetch<AwardPointsResponse>(
+    `/api/groups/${encodeURIComponent(groupId)}/students/${encodeURIComponent(studentId)}/points`,
+    { method: 'POST', body },
+  );
+}
+
+/** Polish message for a failed points award (400/403/404/network, or a generic 5xx). */
+export function awardPointsErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 0) return error.message;
+    if (error.status === 403) return 'Nie masz uprawnień, żeby przyznać punkty w tej grupie.';
+    if (error.status === 404) return 'Nie znaleziono grupy lub studenta.';
+    if (error.status === 400) {
+      return 'Nie udało się przyznać punktów. Sprawdź dane i spróbuj ponownie.';
+    }
+  }
+  return userFacingApiError(error, 'Nie udało się przyznać punktów. Spróbuj ponownie.');
 }
 
 /** Courses to choose from when creating a group (GET /api/courses). */

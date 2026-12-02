@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { AuthUser, GroupDto } from '@gamification/shared';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AuthContext, type AuthContextValue } from '../auth/AuthContext';
 import { jsonResponse, mockApi } from '../test/api';
@@ -32,11 +32,17 @@ const emptyGroup: GroupDto = {
   studentCount: 0,
 };
 
+function LocationProbe() {
+  const { pathname } = useLocation();
+  return <div data-testid="location">{pathname}</div>;
+}
+
 function renderPage(user: AuthUser = { login: 'lecturer1', role: 'lecturer' }) {
   const auth = { user } as AuthContextValue;
   return render(
     <AuthContext.Provider value={auth}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/lecturer']}>
+        <LocationProbe />
         <LecturerGroupsPage />
       </MemoryRouter>
     </AuthContext.Provider>,
@@ -217,5 +223,48 @@ describe('LecturerGroupsPage', () => {
     );
     expect(screen.getByRole('dialog', { name: 'Usuń grupę' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: group.name })).toBeTruthy();
+  });
+
+  it('navigates to the group page when the card is clicked, but not on Edytuj or Usuń', async () => {
+    mockApi({ 'GET /api/groups': [() => jsonResponse(200, [group, emptyGroup])] });
+    renderPage();
+    await screen.findByRole('heading', { level: 2, name: group.name });
+
+    const populated = within(cardNamed(group.name));
+    const cardLink = populated.getByRole('link', { name: group.name });
+    expect(
+      cardLink.contains(populated.getByRole('link', { name: `Edytuj grupę ${group.name}` })),
+    ).toBe(false);
+    expect(
+      cardLink.contains(populated.getByRole('button', { name: `Usuń grupę ${group.name}` })),
+    ).toBe(false);
+
+    fireEvent.click(populated.getByText('Wtorek 10:15'));
+    expect(screen.getByTestId('location').textContent).toBe(`/lecturer/groups/${group.id}`);
+
+    cleanup();
+    mockApi({ 'GET /api/groups': [() => jsonResponse(200, [group, emptyGroup])] });
+    renderPage();
+    await screen.findByRole('heading', { level: 2, name: emptyGroup.name });
+
+    fireEvent.click(within(cardNamed(emptyGroup.name)).getByText('Brak studentów w grupie'));
+    expect(screen.getByTestId('location').textContent).toBe(`/lecturer/groups/${emptyGroup.id}`);
+
+    cleanup();
+    mockApi({ 'GET /api/groups': [() => jsonResponse(200, [group, emptyGroup])] });
+    renderPage();
+    await screen.findByRole('heading', { level: 2, name: group.name });
+
+    fireEvent.click(screen.getByRole('link', { name: `Edytuj grupę ${group.name}` }));
+    expect(screen.getByTestId('location').textContent).toBe(`/lecturer/groups/${group.id}/edit`);
+
+    cleanup();
+    mockApi({ 'GET /api/groups': [() => jsonResponse(200, [group, emptyGroup])] });
+    renderPage();
+    await screen.findByRole('heading', { level: 2, name: group.name });
+
+    fireEvent.click(screen.getByRole('button', { name: `Usuń grupę ${group.name}` }));
+    expect(screen.getByTestId('location').textContent).toBe('/lecturer');
+    expect(screen.getByRole('dialog', { name: 'Usuń grupę' })).toBeTruthy();
   });
 });
