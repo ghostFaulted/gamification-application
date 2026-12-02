@@ -1571,4 +1571,168 @@ describe('Courses and Groups CRUD (e2e)', () => {
         .expect(404);
     });
   });
+
+  describe('SCRUM-95: points validation boundaries and multi-student/group isolation', () => {
+    const STUDENT_2_ID = '55555555-5555-4555-8555-555555555555';
+
+    async function createTwoGroupsWithStudents(): Promise<{ groupA: string; groupB: string }> {
+      const courseRes = await request(app.getHttpServer())
+        .post('/api/courses')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ name: 'Izolacja punktów' })
+        .expect(201);
+      const courseId = courseRes.body.id as string;
+
+      const groupARes = await request(app.getHttpServer())
+        .post('/api/groups')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ courseId, name: 'Grupa A' })
+        .expect(201);
+      const groupBRes = await request(app.getHttpServer())
+        .post('/api/groups')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ courseId, name: 'Grupa B' })
+        .expect(201);
+
+      const groupA = groupARes.body.id as string;
+      const groupB = groupBRes.body.id as string;
+      const now = new Date();
+
+      repository.students.set(groupA, [
+        { id: STUDENT_1.id, login: STUDENT_1.login, assignedAt: now },
+        { id: STUDENT_2_ID, login: 's500002', assignedAt: now },
+      ]);
+      repository.students.set(groupB, [
+        { id: STUDENT_1.id, login: STUDENT_1.login, assignedAt: now },
+      ]);
+      return { groupA, groupB };
+    }
+
+    it('sums sequential entries per student and isolates totals between students and groups', async () => {
+      const { groupA, groupB } = await createTwoGroupsWithStudents();
+
+      await request(app.getHttpServer())
+        .post(`/api/groups/${groupA}/students/${STUDENT_1.id}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ amount: 1.25, comment: '  Aktywność  ' })
+        .expect(201);
+
+      const blankComment = await request(app.getHttpServer())
+        .post(`/api/groups/${groupA}/students/${STUDENT_1.id}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ amount: 2.5, comment: '   ' })
+        .expect(201);
+      expect(blankComment.body.comment).toBeNull();
+      expect(blankComment.body.pointsTotal).toBe(3.75);
+
+      const correction = await request(app.getHttpServer())
+        .post(`/api/groups/${groupA}/students/${STUDENT_1.id}/points`)
+        .set('Cookie', cookieFor(ADMIN_1))
+        .send({ amount: -0.75, comment: 'Korekta' })
+        .expect(201);
+      expect(correction.body.pointsTotal).toBe(3);
+
+      await request(app.getHttpServer())
+        .post(`/api/groups/${groupA}/students/${STUDENT_2_ID}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ amount: 4.5 })
+        .expect(201);
+
+      const groupAPoints = await request(app.getHttpServer())
+        .get(`/api/groups/${groupA}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(200);
+      expect(groupAPoints.body).toHaveLength(2);
+      expect(groupAPoints.body).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            studentId: STUDENT_1.id,
+            pointsTotal: 3,
+            transactions: expect.arrayContaining([
+              expect.objectContaining({ amount: 1.25, comment: 'Aktywność' }),
+              expect.objectContaining({ amount: 2.5, comment: null }),
+              expect.objectContaining({ amount: -0.75, comment: 'Korekta' }),
+            ]),
+          }),
+          expect.objectContaining({
+            studentId: STUDENT_2_ID,
+            pointsTotal: 4.5,
+            transactions: [expect.objectContaining({ amount: 4.5, comment: null })],
+          }),
+        ]),
+      );
+
+      // Student 1's second group stays untouched at 0 points.
+      const groupBPoints = await request(app.getHttpServer())
+        .get(`/api/groups/${groupB}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(200);
+      expect(groupBPoints.body).toEqual([
+        {
+          studentId: STUDENT_1.id,
+          login: STUDENT_1.login,
+          pointsTotal: 0,
+          transactions: [],
+        },
+      ]);
+    });
+
+    it.each([
+      ['missing amount', {}],
+      ['string amount', { amount: '1.5' }],
+      ['null amount', { amount: null }],
+      ['sub-cent amount', { amount: 0.001 }],
+      ['amount reaching 100_000_000', { amount: 100_000_000 }],
+      ['amount reaching -100_000_000', { amount: -100_000_000 }],
+      ['non-string comment', { amount: 1, comment: 123 }],
+      ['comment over 500 characters', { amount: 1, comment: 'a'.repeat(501) }],
+    ])('returns 400 for %s without creating a transaction', async (_label, body) => {
+      const { groupA } = await createTwoGroupsWithStudents();
+
+      await request(app.getHttpServer())
+        .post(`/api/groups/${groupA}/students/${STUDENT_1.id}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send(body)
+        .expect(400);
+
+      expect(repository.pointTransactions).toHaveLength(0);
+    });
+
+    it('accepts maximum numeric(10,2) boundary and rejects invalid UUIDs, missing group, or staff target', async () => {
+      const { groupA } = await createTwoGroupsWithStudents();
+      const missingId = '99999999-9999-4999-8999-999999999999';
+
+      await request(app.getHttpServer())
+        .post(`/api/groups/not-a-uuid/students/${STUDENT_1.id}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ amount: 1 })
+        .expect(400);
+
+      await request(app.getHttpServer())
+        .post(`/api/groups/${groupA}/students/not-a-uuid/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ amount: 1 })
+        .expect(400);
+
+      await request(app.getHttpServer())
+        .post(`/api/groups/${missingId}/students/${STUDENT_1.id}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ amount: 1 })
+        .expect(404);
+
+      await request(app.getHttpServer())
+        .post(`/api/groups/${groupA}/students/${LECTURER_1.id}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ amount: 1 })
+        .expect(404);
+
+      expect(repository.pointTransactions).toHaveLength(0);
+
+      await request(app.getHttpServer())
+        .post(`/api/groups/${groupA}/students/${STUDENT_1.id}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ amount: 99_999_999.99 })
+        .expect(201);
+    });
+  });
 });
