@@ -190,4 +190,49 @@ describe('POST /api/users/import', () => {
       errors: [],
     });
   });
+
+  it('handles Moodle duplicates, re-imports idempotently, and preserves login CSV regression', async () => {
+    usersRepository.existingLogins = new Set<string>();
+
+    const moodle = Buffer.from(
+      [
+        'Imię,Nazwisko,Numer ID,Instytucja,Wydział,E-mail,w całym kursie (Punkty)',
+        'Jan,Kowalski,123456,,,s600001@st.amu.edu.pl,26.00',
+        'Jan,Kowalski,123456,,,S600001@ST.AMU.EDU.PL,26.00',
+        'anonymised,anonymised,123457,,,anonymised,27.00',
+      ].join('\r\n'),
+    );
+
+    const first = await importAs('lecturer').attach('file', moodle, 'dane.csv').expect(200);
+    expect(first.body).toEqual({
+      created: 1,
+      skippedDuplicates: 1,
+      createdLogins: ['s600001'],
+      skippedLogins: ['s600001'],
+      invalid: 1,
+      errors: [{ row: 4, value: 'anonymised', reason: 'E-mail is not a valid address' }],
+    });
+
+    const second = await importAs('lecturer').attach('file', moodle, 'dane.csv').expect(200);
+    expect(second.body).toEqual({
+      created: 0,
+      skippedDuplicates: 2,
+      createdLogins: [],
+      skippedLogins: ['s600001', 's600001'],
+      invalid: 1,
+      errors: [{ row: 4, value: 'anonymised', reason: 'E-mail is not a valid address' }],
+    });
+
+    const legacy = await importAs('lecturer')
+      .attach('file', Buffer.from('login\ns600002\n'), 'legacy.csv')
+      .expect(200);
+    expect(legacy.body).toEqual({
+      created: 1,
+      skippedDuplicates: 0,
+      createdLogins: ['s600002'],
+      skippedLogins: [],
+      invalid: 0,
+      errors: [],
+    });
+  });
 });

@@ -198,4 +198,45 @@ describe('GroupImportPage', () => {
     expect(screen.getByText('admin1')).toBeTruthy();
     expect(screen.getByText('Pusty adres e-mail.')).toBeTruthy();
   });
+
+  it('shows 0 added and lists existing members on Moodle CSV re-import', async () => {
+    const reimportReport: GroupStudentsImportReport = {
+      added: 0,
+      addedLogins: [],
+      createdAccounts: 0,
+      createdLogins: [],
+      alreadyInGroup: 3,
+      alreadyInGroupLogins: ['s1', 's2', 'student1'],
+      notStudentLogins: ['lecturer1', 'admin1'],
+      duplicatesInFile: 1,
+      invalid: 1,
+      errors: [{ row: 7, value: 'anonymised', reason: 'E-mail is not a valid address' }],
+    };
+    mockApi({
+      [`GET ${GROUP_URL}`]: [() => jsonResponse(200, group)],
+      [`POST ${IMPORT_URL}`]: [() => jsonResponse(200, reimportReport)],
+    });
+    renderPage();
+    await screen.findByRole('heading', { name: `Import studentów do grupy ${group.name}` });
+
+    const moodle = [
+      '"Imię","Nazwisko","Numer ID","E-mail"',
+      '"Jan","Kowalski","s500001","s1@st.amu.edu.pl"',
+    ].join('\n');
+    chooseFile(new File([moodle], 'Oceny.csv', { type: 'text/csv' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Importuj' }));
+
+    expect(
+      await screen.findByRole('heading', { name: `Podsumowanie importu do grupy ${group.name}` }),
+    ).toBeTruthy();
+    expect(screen.getByText('Dodano do grupy').parentElement?.textContent).toContain('0');
+    expect(screen.getByText('Nowe konta').parentElement?.textContent).toContain('0');
+    expect(screen.getByText('Już w grupie').parentElement?.textContent).toContain('3');
+    expect(screen.getByText('Konta pracowników').parentElement?.textContent).toContain('2');
+    expect(screen.getByText('Błędne wiersze').parentElement?.textContent).toContain('1');
+    expect(screen.getByText('Dodani do grupy (0)').parentElement?.textContent).toContain('Brak');
+    expect(screen.getByText('s1')).toBeTruthy();
+    expect(screen.getByText('student1')).toBeTruthy();
+    expect(screen.getByText('E-mail nie jest poprawnym adresem.')).toBeTruthy();
+  });
 });

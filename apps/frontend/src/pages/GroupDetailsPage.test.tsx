@@ -474,4 +474,64 @@ describe('GroupDetailsPage', () => {
     expect(screen.getByRole('dialog', { name: 'Przyznaj punkty' })).toBeTruthy();
     expect(screen.getAllByRole('row')[1].textContent).toBe('1s5000010+ Przyznaj');
   });
+
+  it('imports a Moodle CSV inline and switches toast from green to red on re-import (SCRUM-101/102)', async () => {
+    const moodleCreated: GroupStudentsImportReport = {
+      added: 1,
+      addedLogins: ['s500003'],
+      createdAccounts: 1,
+      createdLogins: ['s500003'],
+      alreadyInGroup: 2,
+      alreadyInGroupLogins: ['s500001', 's500002'],
+      notStudentLogins: ['lecturer1'],
+      duplicatesInFile: 0,
+      invalid: 0,
+      errors: [],
+    };
+    const moodleReimport: GroupStudentsImportReport = {
+      ...moodleCreated,
+      added: 0,
+      addedLogins: [],
+      createdAccounts: 0,
+      createdLogins: [],
+      alreadyInGroup: 3,
+      alreadyInGroupLogins: ['s500001', 's500002', 's500003'],
+    };
+
+    const routes = okGroup();
+    routes[`GET ${STUDENTS_URL}`] = [
+      () => jsonResponse(200, [student(1), student(2)]),
+      () => jsonResponse(200, [student(1), student(2), student(3)]),
+      () => jsonResponse(200, [student(1), student(2), student(3)]),
+    ];
+    routes[`POST ${IMPORT_URL}`] = [
+      () => jsonResponse(200, moodleCreated),
+      () => jsonResponse(200, moodleReimport),
+    ];
+    mockApi(routes);
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+
+    const moodleFile = new File(
+      [
+        'Imię,Nazwisko,Numer ID,E-mail,w całym kursie (Punkty)\r\n' +
+          'Jan,Kowalski,123456,s500003@st.amu.edu.pl,26.00\r\n',
+      ],
+      'Oceny.csv',
+      { type: 'text/csv' },
+    );
+
+    chooseFile(moodleFile);
+    const successToast = await screen.findByText(
+      'Zaimportowano 1 studenta. Utworzono konta: 1. Już w grupie: 2. Pominięte konta pracowników: 1.',
+    );
+    expect(successToast.closest('.ui-alert')?.className).toContain('ui-alert--success');
+
+    chooseFile(moodleFile);
+    const errorToast = await screen.findByRole('alert');
+    expect(errorToast.className).toContain('ui-alert--error');
+    expect(errorToast.textContent).toBe(
+      'Nie dodano nowych studentów. Już w grupie: 3. Pominięte konta pracowników: 1.',
+    );
+  });
 });
