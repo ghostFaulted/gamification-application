@@ -1357,14 +1357,15 @@ describe('Courses and Groups CRUD (e2e)', () => {
       errors: [{ row: 7, value: 'anonymised', reason: 'E-mail is not a valid address' }],
     });
 
-    // Grade columns are ignored: student entries contain only membership metadata.
+    // Grade columns are ignored: student entries keep only membership metadata and 0 points.
     const studentsRes = await request(app.getHttpServer())
       .get(`/api/groups/${groupId}/students`)
       .set('Cookie', cookieFor(LECTURER_1))
       .expect(200);
     expect(studentsRes.body).toHaveLength(3);
     for (const row of studentsRes.body as Array<Record<string, unknown>>) {
-      expect(Object.keys(row).sort()).toEqual(['assignedAt', 'id', 'login']);
+      expect(Object.keys(row).sort()).toEqual(['assignedAt', 'id', 'login', 'pointsTotal']);
+      expect(row.pointsTotal).toBe(0);
     }
 
     // Re-import does not duplicate memberships.
