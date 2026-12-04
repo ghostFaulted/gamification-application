@@ -1,10 +1,11 @@
+import { COURSE_SEMESTERS, DEGREE_LEVELS, STUDY_FORMS } from '@gamification/shared';
 import { getTableConfig } from 'drizzle-orm/pg-core';
-import { courses } from './courses.js';
+import { courses, courseSemester, degreeLevel, studyForm } from './courses.js';
 import { groupStudents } from './group-students.js';
 import { groups } from './groups.js';
 
 describe('courses, groups and group_students Drizzle schema', () => {
-  it('defines courses table with partial unique code index and optional creator FK', () => {
+  it('defines courses table with syllabus metadata, partial unique code index and optional creator FK', () => {
     const config = getTableConfig(courses);
 
     expect(config.name).toBe('courses');
@@ -12,16 +13,31 @@ describe('courses, groups and group_students Drizzle schema', () => {
       'id',
       'name',
       'code',
+      'academicYear',
+      'semester',
+      'degreeLevel',
+      'studyForm',
       'description',
       'createdBy',
       'createdAt',
       'updatedAt',
     ]);
 
-    const nameCol = config.columns.find((c) => c.name === 'name');
-    const codeCol = config.columns.find((c) => c.name === 'code');
-    expect(nameCol?.notNull).toBe(true);
-    expect(codeCol?.notNull).toBe(false);
+    const byName = new Map(config.columns.map((c) => [c.name, c]));
+    expect(byName.get('name')?.notNull).toBe(true);
+    expect(byName.get('code')?.notNull).toBe(false);
+    expect(byName.get('academicYear')?.notNull).toBe(true);
+    expect(byName.get('academicYear')?.getSQLType()).toBe('varchar(7)');
+    expect(byName.get('semester')?.notNull).toBe(true);
+    expect(byName.get('semester')?.getSQLType()).toBe('course_semester');
+    expect(byName.get('degreeLevel')?.notNull).toBe(true);
+    expect(byName.get('degreeLevel')?.getSQLType()).toBe('degree_level');
+    expect(byName.get('studyForm')?.notNull).toBe(true);
+    expect(byName.get('studyForm')?.getSQLType()).toBe('study_form');
+
+    expect(courseSemester.enumValues).toEqual([...COURSE_SEMESTERS]);
+    expect(degreeLevel.enumValues).toEqual([...DEGREE_LEVELS]);
+    expect(studyForm.enumValues).toEqual([...STUDY_FORMS]);
 
     expect(config.indexes.map((i) => ({ name: i.config.name, unique: i.config.unique }))).toEqual([
       { name: 'courses_code_unique', unique: true },
