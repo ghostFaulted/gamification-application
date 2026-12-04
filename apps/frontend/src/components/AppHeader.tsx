@@ -1,21 +1,22 @@
-import { NavLink } from 'react-router';
+import { Link, NavLink } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
-import { STUDENT_GROUPS_PATH } from '../routes/roles';
+import { ROLE_HOME, STUDENT_GROUPS_PATH } from '../routes/roles';
 import { Button } from './ui';
 import './AppHeader.css';
 
 export function AppHeader() {
   const { user, isLoggingOut, logoutError, logout } = useAuth();
+  const homePath = user ? ROLE_HOME[user.role] : '/';
 
   return (
     <header className="app-header">
       <div className="app-header__start">
-        <div className="app-header__brand">
+        <Link to={homePath} className="app-header__brand" aria-label="Strona główna">
           <span className="app-header__logo" aria-hidden="true">
             G
           </span>
           <span className="app-header__name">Grywalizacja</span>
-        </div>
+        </Link>
         {user?.role === 'student' && (
           <nav className="app-header__nav" aria-label="Nawigacja studenta">
             <NavLink
