@@ -1,0 +1,64 @@
+# Dev override, auto-loaded by `docker compose up`.
+# Bind-mounts source so Vite and Nest pick up local edits (hot reload).
+# Named volumes hide the host's node_modules and keep the container's Linux deps.
+# Root /app/node_modules stays on the image layer (not overwritten by these mounts),
+# so a --build after lockfile/dependency changes picks up new packages.
+# After dependency changes: docker compose up -d --build web api
+# If a node_modules volume is stale, remove only these three (never down -v):
+#   docker volume rm gamification_frontend_node_modules \
+#     gamification_backend_node_modules gamification_shared_node_modules
+# To run the stack without this file: docker compose -f docker-compose.yml up --build
+
+services:
+  web:
+    volumes:
+      - ./apps/frontend:/app/apps/frontend
+      - ./packages/shared:/app/packages/shared
+      - ./tsconfig.base.json:/app/tsconfig.base.json:ro
+      - frontend_node_modules:/app/apps/frontend/node_modules
+      - shared_node_modules:/app/packages/shared/node_modules
+    environment:
+      API_PROXY_TARGET: http://api:3000
+    command:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        if [ ! -e apps/frontend/node_modules/vite ]; then
+          echo 'Dev override: frontend node_modules volume is empty, running pnpm install...'
+          pnpm install --frozen-lockfile --ignore-scripts
+        fi
+        pnpm --filter @gamification/shared build
+        pnpm --filter @gamification/shared dev &
+        exec pnpm --filter @gamification/frontend exec vite --host 0.0.0.0 --port 5173
+    init: true
+
+  api:
+    volumes:
+      - ./apps/backend:/app/apps/backend
+      - ./packages/shared:/app/packages/shared
+      - ./tsconfig.base.json:/app/tsconfig.base.json:ro
+      - backend_node_modules:/app/apps/backend/node_modules
+      - shared_node_modules:/app/packages/shared/node_modules
+    command:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        if [ ! -e apps/backend/node_modules/@nestjs/cli ]; then
+          echo 'Dev override: backend node_modules volume is empty, running pnpm install...'
+          pnpm install --frozen-lockfile --ignore-scripts
+        fi
+        pnpm --filter @gamification/shared build
+        pnpm --filter @gamification/backend db:migrate
+        pnpm --filter @gamification/backend build
+        if [ "$${NODE_ENV}" = "development" ] && [ "$${SEED_ON_START:-true}" = "true" ]; then
+          node apps/backend/dist/db/seed.js
+        fi
+        exec pnpm --filter @gamification/backend dev
+    init: true
+
+volumes:
+  frontend_node_modules:
+  backend_node_modules:
+  shared_node_modules:
