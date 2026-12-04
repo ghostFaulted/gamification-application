@@ -194,12 +194,20 @@ describe('awardAmountFieldError', () => {
 });
 
 describe('awardAmountStepperBase', () => {
-  it('uses the parsed value, or 0 when the field is empty, incomplete or zero', () => {
+  it('uses the parsed value, or 0 when the field is empty, a lone sign or zero', () => {
     expect(awardAmountStepperBase('1,5')).toBe(1.5);
     expect(awardAmountStepperBase('')).toBe(0);
     expect(awardAmountStepperBase('-')).toBe(0);
     expect(awardAmountStepperBase('0')).toBe(0);
     expect(awardAmountStepperBase('abc')).toBe(0);
+  });
+
+  it('keeps the typed number when the input is incomplete', () => {
+    expect(addPointStep(awardAmountStepperBase('1,'), 1)).toBe(1.5);
+    expect(addPointStep(awardAmountStepperBase('-2.'), -1)).toBe(-2.5);
+    expect(addPointStep(awardAmountStepperBase('-'), 1)).toBe(0.5);
+    expect(addPointStep(awardAmountStepperBase('+'), 1)).toBe(0.5);
+    expect(addPointStep(awardAmountStepperBase('+,'), -1)).toBe(-0.5);
   });
 });
 

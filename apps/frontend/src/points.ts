@@ -162,9 +162,7 @@ export function awardAmountFieldError(raw: string): string | null {
 export function awardAmountStepperBase(raw: string): number {
   const parsed = parseAwardAmountInput(raw);
   if (parsed.ok) return parsed.value;
-  if (parsed.reason === 'empty' || parsed.reason === 'incomplete' || parsed.reason === 'zero') {
-    return 0;
-  }
+  if (parsed.reason === 'empty' || parsed.reason === 'zero') return 0;
   const loose = Number(
     raw
       .trim()
