@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from 'react';
+import { forwardRef, type ButtonHTMLAttributes } from 'react';
 import { SpinnerIcon } from './icons';
 import './Button.css';
 
@@ -8,15 +8,10 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   loading?: boolean;
 }
 
-export function Button({
-  variant = 'primary',
-  loading = false,
-  disabled,
-  type = 'button',
-  className,
-  children,
-  ...rest
-}: ButtonProps) {
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  { variant = 'primary', loading = false, disabled, type = 'button', className, children, ...rest },
+  ref,
+) {
   const classes = ['ui-button', `ui-button--${variant}`, loading && 'ui-button--loading', className]
     .filter(Boolean)
     .join(' ');
@@ -24,6 +19,7 @@ export function Button({
   return (
     <button
       {...rest}
+      ref={ref}
       type={type}
       className={classes}
       disabled={disabled || loading}
@@ -33,4 +29,4 @@ export function Button({
       {children}
     </button>
   );
-}
+});

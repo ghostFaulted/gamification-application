@@ -1,4 +1,5 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { isComposingKey } from '../../keyboard';
 import { Button } from './Button';
 import './Dialog.css';
 
@@ -34,6 +35,7 @@ export function Dialog({
   onConfirm,
 }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
   const titleId = 'ui-dialog-title';
   const bodyId = 'ui-dialog-body';
 
@@ -42,6 +44,19 @@ export function Dialog({
     if (!el) return;
     if (open) {
       if (!el.open) el.showModal();
+      const body = el.querySelector('.ui-dialog__body');
+      const autofocus = body
+        ? Array.from(body.querySelectorAll<HTMLElement>('*')).find((node) =>
+            node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement
+              ? node.autofocus
+              : node.hasAttribute('autofocus'),
+          )
+        : undefined;
+      if (autofocus) {
+        autofocus.focus();
+      } else if (!body?.contains(document.activeElement)) {
+        confirmRef.current?.focus();
+      }
     } else if (el.open) {
       el.close();
     }
@@ -54,6 +69,28 @@ export function Dialog({
     // the parent (which may unmount the dialog in the same turn).
     if (el?.open) el.close();
     onCancel();
+  }
+
+  function requestConfirm() {
+    if (confirmLoading || confirmDisabled) return;
+    onConfirm();
+  }
+
+  function onDialogKeyDown(event: KeyboardEvent<HTMLDialogElement>) {
+    if (event.key !== 'Enter' || isComposingKey(event)) return;
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    // Enter in a textarea or contenteditable must insert a newline, never confirm
+    // (including Shift/Cmd/Ctrl+Enter — there is no keyboard shortcut to submit).
+    if (target instanceof HTMLTextAreaElement || target.isContentEditable) return;
+
+    const button = target.closest('button');
+    if (button && button !== confirmRef.current) return;
+
+    if (confirmLoading || confirmDisabled) return;
+
+    event.preventDefault();
+    requestConfirm();
   }
 
   return (
@@ -69,6 +106,7 @@ export function Dialog({
       onClick={(event) => {
         if (event.target === event.currentTarget) requestCancel();
       }}
+      onKeyDown={onDialogKeyDown}
     >
       <h2 id={titleId} className="ui-dialog__title">
         {title}
@@ -81,6 +119,8 @@ export function Dialog({
           Anuluj
         </Button>
         <Button
+          ref={confirmRef}
+          className="ui-dialog__confirm"
           variant={confirmVariant}
           loading={confirmLoading}
           disabled={confirmDisabled}
