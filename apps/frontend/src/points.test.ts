@@ -60,6 +60,13 @@ describe('addPointStep', () => {
     expect(addPointStep(-0.5, -1)).toBe(-1);
     expect(addPointStep(-0.5, 1)).toBe(0);
   });
+
+  it('adds or subtracts 0,5 without rounding the entered value to the step grid', () => {
+    expect(addPointStep(1.25, 1)).toBe(1.75);
+    expect(addPointStep(1.25, -1)).toBe(0.75);
+    expect(addPointStep(0.25, -1)).toBe(-0.25);
+    expect(addPointStep(-1.25, 1)).toBe(-0.75);
+  });
 });
 
 describe('isAwardableAmount', () => {
@@ -226,6 +233,7 @@ describe('award amount limit', () => {
     expect(addPointStep(MAX_AWARD_AMOUNT, 1)).toBe(MAX_AWARD_AMOUNT);
     expect(addPointStep(-MAX_AWARD_AMOUNT, -1)).toBe(-MAX_AWARD_AMOUNT);
     expect(addPointStep(MAX_AWARD_AMOUNT - 0.5, 1)).toBe(MAX_AWARD_AMOUNT);
+    expect(addPointStep(9999.74, 1)).toBe(MAX_AWARD_AMOUNT);
     expect(clampAwardAmount(1e9)).toBe(MAX_AWARD_AMOUNT);
     expect(clampAwardAmount(-1e9)).toBe(-MAX_AWARD_AMOUNT);
     expect(clampAwardAmount(5)).toBe(5);

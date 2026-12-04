@@ -108,6 +108,10 @@
   border-bottom-color: var(--color-danger);
 }
 
+.students-table__award-field--invalid .students-table__award-input:focus {
+  box-shadow: var(--focus-ring);
+}
+
 .students-table__award-input:disabled {
   opacity: var(--opacity-disabled);
   cursor: not-allowed;

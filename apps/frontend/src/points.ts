@@ -51,7 +51,9 @@ export function clampAwardAmount(value: number): number {
 
 /** Adds or subtracts one 0,5 step without floating-point drift, within the UI limit. */
 export function addPointStep(value: number, direction: 1 | -1): number {
-  return clampAwardAmount((Math.round(value / POINT_STEP) + direction) * POINT_STEP);
+  const hundredths = Math.round(value * 100);
+  const stepHundredths = Math.round(POINT_STEP * 100);
+  return clampAwardAmount((hundredths + direction * stepHundredths) / 100);
 }
 
 /** Amount the API accepts: non-zero, below the limit, at most two decimal places. */

@@ -214,6 +214,30 @@ describe('GroupStudentsTable inline award', () => {
     expect(inlineInput()).toHaveProperty('disabled', false);
     expect(inlineInput().value).toBe('1');
     expect(confirmButton()).toBeTruthy();
+    expect(document.activeElement).toBe(inlineInput());
+  });
+
+  it('does not move focus back to the field after an API error if another control is focused', async () => {
+    let resolve: ((value: Response) => void) | undefined;
+    mockApi({
+      [`POST ${POINTS_URL}`]: [
+        () =>
+          new Promise<Response>((res) => {
+            resolve = res;
+          }),
+      ],
+    });
+    const onAwardError = vi.fn();
+    render(<Harness onAwardError={onAwardError} />);
+    fireEvent.change(inlineInput(), { target: { value: '1' } });
+    fireEvent.keyDown(inlineInput(), { key: 'Enter' });
+    await waitFor(() => expect(inlineInput()).toHaveProperty('disabled', true));
+
+    inlineInput('s500002').focus();
+    resolve?.(jsonResponse(404, { statusCode: 404, message: 'Not found' }));
+    await waitFor(() => expect(onAwardError).toHaveBeenCalledTimes(1));
+    expect(inlineInput()).toHaveProperty('disabled', false);
+    expect(document.activeElement).toBe(inlineInput('s500002'));
   });
 
   it('shows a confirm tick only when the field has a value, and the tick awards like Enter', async () => {

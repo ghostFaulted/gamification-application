@@ -178,6 +178,8 @@ function InlineAwardField({
   const [limitHint, setLimitHint] = useState<string | null>(null);
   const limitHintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlight = useRef(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const restoreFocus = useRef(false);
   const parsed = parseAwardAmountInput(amountText);
   const amountError = awardAmountFieldError(amountText);
   const fieldMessage = limitHint ?? amountError;
@@ -189,6 +191,12 @@ function InlineAwardField({
       if (limitHintTimer.current) clearTimeout(limitHintTimer.current);
     };
   }, []);
+
+  useLayoutEffect(() => {
+    if (submitting || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    inputRef.current?.focus();
+  }, [submitting]);
 
   function clearLimitHint() {
     if (limitHintTimer.current) {
@@ -239,6 +247,15 @@ function InlineAwardField({
       onFocusInput(nextStudentId);
     } catch (error) {
       onAwardError(awardPointsErrorMessage(error));
+      const active = document.activeElement;
+      if (
+        !active ||
+        active === document.body ||
+        active === document.documentElement ||
+        active === inputRef.current
+      ) {
+        restoreFocus.current = true;
+      }
     } finally {
       inFlight.current = false;
       setSubmitting(false);
@@ -268,6 +285,7 @@ function InlineAwardField({
         <div className="students-table__award-input-row">
           <div className="students-table__award-input-wrap">
             <input
+              ref={inputRef}
               id={awardInputId(student.id)}
               type="text"
               className="students-table__award-input"
