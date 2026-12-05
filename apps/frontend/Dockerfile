@@ -1,7 +1,7 @@
 FROM node:26-alpine
 WORKDIR /app
 
-RUN npm install -g pnpm@12.18.0
+RUN apk add --no-cache su-exec && npm install -g pnpm@12.18.0
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/shared/package.json packages/shared/
