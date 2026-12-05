@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { LoginError } from '../api/auth';
 import { useAuth, type LogoutReason } from '../auth/AuthContext';
+import { HomeLink } from '../components/HomeLink';
 import { Alert, Button, Input } from '../components/ui';
 import './LoginPage.css';
 
@@ -61,10 +62,12 @@ export function LoginPage() {
     <div className="login">
       <div className="login__card">
         <header className="login__header">
-          <div className="login__logo" aria-hidden="true">
-            G
-          </div>
-          <h1 className="login__title">Grywalizacja</h1>
+          <HomeLink className="login__brand">
+            <span className="login__logo" aria-hidden="true">
+              G
+            </span>
+            <h1 className="login__title">Grywalizacja</h1>
+          </HomeLink>
           <p className="login__subtitle">Wydział Matematyki i Informatyki UAM</p>
         </header>
 

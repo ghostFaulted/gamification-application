@@ -4,7 +4,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthContext, type AuthContextValue } from '../auth/AuthContext';
-import { ROLE_HOME } from '../routes/roles';
+import { homePath } from '../routes/roles';
 import { AppHeader } from './AppHeader';
 
 function authValue(user: AuthUser): AuthContextValue {
@@ -46,7 +46,7 @@ describe('AppHeader', () => {
     for (const user of cases) {
       renderHeader(user);
       const link = screen.getByRole('link', { name: 'Strona główna' });
-      expect(link.getAttribute('href')).toBe(ROLE_HOME[user.role]);
+      expect(link.getAttribute('href')).toBe(homePath(user));
       cleanup();
     }
   });

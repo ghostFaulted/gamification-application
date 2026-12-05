@@ -221,3 +221,31 @@ describe('student group catalog routes', () => {
     expect(screen.queryByRole('heading', { level: 1, name: 'Grupy zajęciowe' })).toBeNull();
   });
 });
+
+describe('header home link', () => {
+  it('is a home link on the login screen and on every signed-in view', async () => {
+    stubGroupView();
+
+    const cases: { path: string; user: AuthUser | null; href: string }[] = [
+      { path: '/login', user: null, href: '/login' },
+      { path: '/student', user: studentUser, href: '/student' },
+      { path: '/lecturer', user: lecturer, href: '/lecturer' },
+      { path: '/lecturer/groups/new', user: lecturer, href: '/lecturer' },
+      { path: `/lecturer/groups/${GROUP_ID}`, user: lecturer, href: '/lecturer' },
+      { path: `/lecturer/groups/${GROUP_ID}/edit`, user: lecturer, href: '/lecturer' },
+      { path: `/lecturer/groups/${GROUP_ID}/import`, user: lecturer, href: '/lecturer' },
+      { path: '/import', user: lecturer, href: '/lecturer' },
+      { path: '/admin', user: admin, href: '/admin' },
+      { path: '/lecturer', user: admin, href: '/admin' },
+      { path: `/lecturer/groups/${GROUP_ID}`, user: admin, href: '/admin' },
+      { path: '/import', user: admin, href: '/admin' },
+    ];
+
+    for (const { path, user, href } of cases) {
+      renderAt(path, user);
+      const link = await screen.findByRole('link', { name: 'Strona główna' });
+      expect({ path, href: link.getAttribute('href') }).toEqual({ path, href });
+      cleanup();
+    }
+  });
+});
