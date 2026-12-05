@@ -243,7 +243,7 @@ describe('header home link', () => {
 
     for (const { path, user, href } of cases) {
       renderAt(path, user);
-      const link = await screen.findByRole('link', { name: 'Grywalizacja' });
+      const link = await screen.findByRole('link', { name: 'Grywalizacja – strona główna' });
       expect({ path, href: link.getAttribute('href') }).toEqual({ path, href });
       cleanup();
     }

@@ -45,9 +45,17 @@ describe('AppHeader', () => {
 
     for (const user of cases) {
       renderHeader(user);
-      const link = screen.getByRole('link', { name: 'Grywalizacja' });
+      const link = screen.getByRole('link', { name: 'Grywalizacja – strona główna' });
       expect(link.getAttribute('href')).toBe(homePath(user));
       cleanup();
     }
+  });
+
+  it('keeps an accessible name when the brand text is hidden', () => {
+    renderHeader({ login: 'lecturer1', role: 'lecturer' });
+    const name = document.querySelector('.app-header__name');
+    expect(name).not.toBeNull();
+    (name as HTMLElement).style.display = 'none';
+    expect(screen.getByRole('link', { name: 'Grywalizacja – strona główna' })).toBeTruthy();
   });
 });
