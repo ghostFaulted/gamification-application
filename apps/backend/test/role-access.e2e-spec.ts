@@ -9,12 +9,16 @@ import { AUTH_COOKIE_NAME, getJwtSecret } from '../src/auth/auth.constants';
 import { RevokedTokensRepository } from '../src/auth/revoked-tokens.repository';
 import { TokenService } from '../src/auth/token.service';
 import {
+  CourseHasGroupsError,
+  DuplicateCourseCodeError,
   GroupsRepository,
   UsersRepository,
   type BulkInsertStudentsResult,
   type CourseRecord,
   type CreateCourseData,
   type CreateGroupData,
+  type DeleteCourseOptions,
+  type FindGroupCatalogFilter,
   type FindGroupsFilter,
   type GroupCatalogRecord,
   type GroupRecord,
@@ -24,6 +28,7 @@ import {
   type GroupPointTransactionRecord,
   type GroupPointsSnapshot,
   type InsertPointTransactionData,
+  type UpdateCourseData,
   type UpdateGroupData,
   type User,
   type UserSummary,
@@ -56,6 +61,8 @@ const ADMIN: UserSummary = {
 const ALL_USERS = [STUDENT, LECTURER, OTHER_LECTURER, ADMIN];
 
 const COURSE_ID = '66666666-6666-4666-8666-666666666666';
+/** Empty course owned by LECTURER so DELETE /api/courses/:id returns 204 for lecturer and admin. */
+const EMPTY_LECTURER_COURSE_ID = '77777777-7777-4777-8777-777777777777';
 /** Owned by LECTURER. */
 const GROUP_ID = '55555555-5555-4555-8555-555555555555';
 /** Member of GROUP_ID so award-points returns 201 for staff. */
@@ -105,13 +112,15 @@ class FakeUsersRepository extends UsersRepository {
   }
 }
 
+type StoredCourse = Omit<CourseRecord, 'groupCount'>;
+
 type StoredGroup = Omit<
   GroupRecord,
   'courseName' | 'courseCode' | 'lecturerLogin' | 'studentCount'
 >;
 
 class FakeGroupsRepository extends GroupsRepository {
-  private courses = new Map<string, CourseRecord>();
+  private courses = new Map<string, StoredCourse>();
   private groups = new Map<string, StoredGroup>();
   /** studentId set per groupId — enough for award-points membership checks. */
   private members = new Map<string, Set<string>>();
@@ -125,8 +134,28 @@ class FakeGroupsRepository extends GroupsRepository {
           id: COURSE_ID,
           name: 'Inżynieria oprogramowania',
           code: null,
+          academicYear: '2026/27',
+          semester: 'winter',
+          degreeLevel: 'engineer',
+          studyForm: 'full_time',
           description: null,
           createdBy: ADMIN.id,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
+      [
+        EMPTY_LECTURER_COURSE_ID,
+        {
+          id: EMPTY_LECTURER_COURSE_ID,
+          name: 'Pusty przedmiot',
+          code: 'EMPTY',
+          academicYear: '2026/27',
+          semester: 'summer',
+          degreeLevel: 'bachelor',
+          studyForm: 'part_time',
+          description: null,
+          createdBy: LECTURER.id,
           createdAt: now,
           updatedAt: now,
         },
@@ -150,6 +179,11 @@ class FakeGroupsRepository extends GroupsRepository {
     this.members = new Map([[GROUP_ID, new Set([MEMBER_STUDENT_ID])]]);
   }
 
+  private hydrateCourse(course: StoredCourse): CourseRecord {
+    const groupCount = [...this.groups.values()].filter((g) => g.courseId === course.id).length;
+    return { ...course, groupCount };
+  }
+
   private hydrate(group: StoredGroup): GroupRecord {
     const course = this.courses.get(group.courseId)!;
     const lecturer = ALL_USERS.find((user) => user.id === group.lecturerId)!;
@@ -167,18 +201,61 @@ class FakeGroupsRepository extends GroupsRepository {
   }
 
   async findCourses(): Promise<CourseRecord[]> {
-    return [...this.courses.values()];
+    return [...this.courses.values()].map((course) => this.hydrateCourse(course));
   }
 
   async findCourseById(id: string): Promise<CourseRecord | null> {
-    return this.courses.get(id) ?? null;
+    const course = this.courses.get(id);
+    return course ? this.hydrateCourse(course) : null;
   }
 
   async createCourse(data: CreateCourseData): Promise<CourseRecord> {
+    if (data.code !== null) {
+      const normalized = data.code.toLowerCase();
+      for (const existing of this.courses.values()) {
+        if (existing.code?.toLowerCase() === normalized) {
+          throw new DuplicateCourseCodeError();
+        }
+      }
+    }
     const now = new Date();
-    const course = { id: randomUUID(), ...data, createdAt: now, updatedAt: now };
+    const course: StoredCourse = { id: randomUUID(), ...data, createdAt: now, updatedAt: now };
     this.courses.set(course.id, course);
-    return course;
+    return this.hydrateCourse(course);
+  }
+
+  async updateCourse(id: string, data: UpdateCourseData): Promise<CourseRecord | null> {
+    const course = this.courses.get(id);
+    if (!course) {
+      return null;
+    }
+    if (data.code !== undefined && data.code !== null) {
+      const normalized = data.code.toLowerCase();
+      for (const existing of this.courses.values()) {
+        if (existing.id !== id && existing.code?.toLowerCase() === normalized) {
+          throw new DuplicateCourseCodeError();
+        }
+      }
+    }
+    Object.assign(course, data, { updatedAt: new Date() });
+    return this.hydrateCourse(course);
+  }
+
+  async deleteCourse(id: string, options: DeleteCourseOptions = {}): Promise<boolean> {
+    if (!this.courses.has(id)) {
+      return false;
+    }
+    const courseGroupIds = [...this.groups.values()]
+      .filter((group) => group.courseId === id)
+      .map((group) => group.id);
+    if (options.onlyIfEmpty && courseGroupIds.length > 0) {
+      throw new CourseHasGroupsError();
+    }
+    for (const groupId of courseGroupIds) {
+      this.groups.delete(groupId);
+      this.members.delete(groupId);
+    }
+    return this.courses.delete(id);
   }
 
   async findGroups(filter: FindGroupsFilter = {}): Promise<GroupRecord[]> {
@@ -216,12 +293,14 @@ class FakeGroupsRepository extends GroupsRepository {
     return this.groups.delete(id);
   }
 
-  async findGroupCatalog(): Promise<GroupCatalogRecord[]> {
-    return [...this.groups.values()].map((group) => {
-      const { id, courseId, courseName, courseCode, name, semester, lecturerLogin } =
-        this.hydrate(group);
-      return { id, courseId, courseName, courseCode, name, semester, lecturerLogin };
-    });
+  async findGroupCatalog(filter: FindGroupCatalogFilter = {}): Promise<GroupCatalogRecord[]> {
+    return [...this.groups.values()]
+      .filter((group) => filter.courseId === undefined || group.courseId === filter.courseId)
+      .map((group) => {
+        const { id, courseId, courseName, courseCode, name, semester, lecturerLogin } =
+          this.hydrate(group);
+        return { id, courseId, courseName, courseCode, name, semester, lecturerLogin };
+      });
   }
 
   async findGroupStudents(): Promise<GroupStudentRecord[]> {
@@ -312,9 +391,31 @@ const ROUTES: RouteCase[] = [
     expected: { ...STAFF_ONLY, lecturer: 200, admin: 200 },
   },
   {
+    route: 'GET /api/courses/:id',
+    send: (r) => r.get(`/api/courses/${COURSE_ID}`),
+    expected: { ...STAFF_ONLY, lecturer: 200, admin: 200 },
+  },
+  {
     route: 'POST /api/courses',
-    send: (r) => r.post('/api/courses').send({ name: 'Algorytmy' }),
+    send: (r) =>
+      r.post('/api/courses').send({
+        name: 'Algorytmy',
+        academicYear: '2026/27',
+        semester: 'winter',
+        degreeLevel: 'engineer',
+        studyForm: 'full_time',
+      }),
     expected: { ...STAFF_ONLY, lecturer: 201, admin: 201 },
+  },
+  {
+    route: 'PATCH /api/courses/:id',
+    send: (r) => r.patch(`/api/courses/${COURSE_ID}`).send({ name: 'Inżynieria II' }),
+    expected: { ...STAFF_ONLY, lecturer: 200, admin: 200 },
+  },
+  {
+    route: 'DELETE /api/courses/:id',
+    send: (r) => r.delete(`/api/courses/${EMPTY_LECTURER_COURSE_ID}`),
+    expected: { ...STAFF_ONLY, lecturer: 204, admin: 204 },
   },
   {
     route: 'GET /api/groups',
@@ -464,6 +565,43 @@ describe('Role-based access to every endpoint (e2e)', () => {
   describe.each(ROUTES)('$route', (routeCase) => {
     it.each(ACTORS)('%s', async (actor) => {
       await sendAs(actor, routeCase).expect(routeCase.expected[actor]);
+    });
+  });
+
+  describe('course RBAC and ownership', () => {
+    it('allows any lecturer to edit any course', async () => {
+      await sendAs(OTHER_LECTURER, routeCase('PATCH /api/courses/:id')).expect(200);
+    });
+
+    it('forbids a lecturer from deleting a course created by someone else', async () => {
+      await sendAs(OTHER_LECTURER, routeCase('DELETE /api/courses/:id')).expect(403);
+      await sendAs(LECTURER, {
+        route: 'DELETE /api/courses/:id',
+        send: (r) => r.delete(`/api/courses/${COURSE_ID}`),
+        expected: { anonymous: 401, student: 403, lecturer: 403, admin: 204 },
+      }).expect(403);
+    });
+
+    it('forbids a lecturer from deleting their own course when it still has groups (409)', async () => {
+      await request(app.getHttpServer())
+        .post('/api/groups')
+        .set('Cookie', cookieFor(LECTURER))
+        .send({ courseId: EMPTY_LECTURER_COURSE_ID, name: 'Grupa blokująca' })
+        .expect(201);
+
+      await sendAs(LECTURER, routeCase('DELETE /api/courses/:id')).expect(409);
+    });
+
+    it('filters catalog by courseId for any signed-in user and rejects anonymous', async () => {
+      await request(app.getHttpServer())
+        .get(`/api/groups/catalog?courseId=${COURSE_ID}`)
+        .expect(401);
+
+      const res = await request(app.getHttpServer())
+        .get(`/api/groups/catalog?courseId=${COURSE_ID}`)
+        .set('Cookie', cookieFor(STUDENT))
+        .expect(200);
+      expect(res.body).toHaveLength(1);
     });
   });
 
