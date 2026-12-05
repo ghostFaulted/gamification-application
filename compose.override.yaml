@@ -5,8 +5,10 @@
 # so a --build after lockfile/dependency changes picks up new packages.
 # After dependency changes: docker compose up -d --build web api
 # If a node_modules volume is stale, remove only these three (never down -v):
+#   docker compose rm -sf web api
 #   docker volume rm gamification_frontend_node_modules \
 #     gamification_backend_node_modules gamification_shared_node_modules
+#   docker compose up -d web api
 # To run the stack without this file: docker compose -f docker-compose.yml up --build
 
 services:

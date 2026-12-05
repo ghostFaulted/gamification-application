@@ -71,7 +71,9 @@ docker compose up -d --build web api
 Jeśli pakiet nadal nie jest widoczny, usuń tylko trzy volume z `node_modules` (nigdy `down -v` — to skasowałoby dane Postgresa i LDAP):
 
 ```bash
+docker compose rm -sf web api
 docker volume rm gamification_frontend_node_modules gamification_backend_node_modules gamification_shared_node_modules
+docker compose up -d web api
 ```
 
 Sama zmiana w `packages/shared` nie restartuje Nesta — zapisz plik w backendzie albo zrestartuj kontener `api`.
