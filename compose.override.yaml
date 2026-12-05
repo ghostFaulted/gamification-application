@@ -2,7 +2,8 @@
 # Bind-mounts source so Vite and Nest pick up local edits (hot reload).
 # Named volumes hide the host's node_modules and keep the container's Linux deps.
 # Root /app/node_modules stays on the image layer (not overwritten by these mounts).
-# umask 0000 keeps generated dist files writable by the host user on Linux.
+# Install runs as root; build/watch steps run as the bind mount's owner (su-exec),
+# so generated dist files stay writable by the host user without being world-writable.
 # Startup always runs `pnpm install --frozen-lockfile` (fast no-op when up to date).
 # If a node_modules volume is broken, remove web and api first, then these three
 # volumes (never down -v):
@@ -27,12 +28,14 @@ services:
       - -c
       - |
         set -e
-        umask 0000
         echo 'Dev override: installing dependencies...'
         pnpm install --frozen-lockfile --ignore-scripts
-        pnpm --filter @gamification/shared build
-        pnpm --filter @gamification/shared dev &
-        exec pnpm --filter @gamification/frontend exec vite --host 0.0.0.0 --port 5173
+        ids=$$(stat -c '%u:%g' apps/frontend)
+        chown -Rh "$$ids" apps/frontend/node_modules packages/shared/node_modules
+        run="su-exec $$ids env HOME=/tmp"
+        $$run pnpm --filter @gamification/shared build
+        $$run pnpm --filter @gamification/shared dev &
+        exec $$run pnpm --filter @gamification/frontend exec vite --host 0.0.0.0 --port 5173
     init: true
 
   api:
@@ -49,16 +52,18 @@ services:
       - -c
       - |
         set -e
-        umask 0000
         echo 'Dev override: installing dependencies...'
         pnpm install --frozen-lockfile --ignore-scripts
-        pnpm --filter @gamification/shared build
-        pnpm --filter @gamification/backend db:migrate
-        pnpm --filter @gamification/backend build
+        ids=$$(stat -c '%u:%g' apps/backend)
+        chown -Rh "$$ids" apps/backend/node_modules packages/shared/node_modules
+        run="su-exec $$ids env HOME=/tmp"
+        $$run pnpm --filter @gamification/shared build
+        $$run pnpm --filter @gamification/backend db:migrate
+        $$run pnpm --filter @gamification/backend build
         if [ "$${NODE_ENV}" = "development" ] && [ "$${SEED_ON_START:-true}" = "true" ]; then
-          node apps/backend/dist/db/seed.js
+          $$run node apps/backend/dist/db/seed.js
         fi
-        exec pnpm --filter @gamification/backend dev
+        exec $$run pnpm --filter @gamification/backend dev
     init: true
 
 volumes:
