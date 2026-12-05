@@ -60,15 +60,9 @@ Zatrzymanie: `Ctrl+C` albo `docker compose down`. Dane Postgresa i LDAP zostają
 
 ### Przeładowanie na żywo
 
-`docker compose up` automatycznie wczytuje `compose.override.yaml`: frontend ma Vite HMR (http://localhost:5173), API działa w `nest --watch` (http://localhost:3000), a `packages/shared` jest przebudowywane przez `tsc --watch`. Przy starcie API nadal odpala migracje Drizzle i seed. Seed jest bezpieczny do ponownego uruchomienia: istniejące konta i przedmioty są pomijane.
+`docker compose up` automatycznie wczytuje `compose.override.yaml`: frontend ma Vite HMR (http://localhost:5173), API działa w `nest --watch` (http://localhost:3000), a `packages/shared` jest przebudowywane przez `tsc --watch`. Przy starcie API nadal odpala migracje Drizzle, a seed tylko przy `NODE_ENV=development` i gdy `SEED_ON_START` nie jest ustawione na `false`. Seed jest bezpieczny do ponownego uruchomienia: istniejące konta i przedmioty są pomijane.
 
-Po zmianie zależności:
-
-```bash
-docker compose up -d --build web api
-```
-
-Jeśli pakiet nadal nie jest widoczny, usuń tylko trzy volume z `node_modules` (nigdy `down -v` — to skasowałoby dane Postgresa i LDAP):
+Przy starcie kontenery zawsze uruchamiają `pnpm install --frozen-lockfile`, więc zmiana zależności z lockfile'a jest uwzględniana automatycznie (aktualna instalacja to szybki no-op). Jeśli volume z `node_modules` jest uszkodzony, usuń najpierw kontenery `web` i `api`, potem te trzy volume (nigdy `down -v` — to skasowałoby dane Postgresa i LDAP):
 
 ```bash
 docker compose rm -sf web api

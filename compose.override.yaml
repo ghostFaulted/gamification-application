@@ -1,10 +1,10 @@
 # Dev override, auto-loaded by `docker compose up`.
 # Bind-mounts source so Vite and Nest pick up local edits (hot reload).
 # Named volumes hide the host's node_modules and keep the container's Linux deps.
-# Root /app/node_modules stays on the image layer (not overwritten by these mounts),
-# so a --build after lockfile/dependency changes picks up new packages.
-# After dependency changes: docker compose up -d --build web api
-# If a node_modules volume is stale, remove only these three (never down -v):
+# Root /app/node_modules stays on the image layer (not overwritten by these mounts).
+# Startup always runs `pnpm install --frozen-lockfile` (fast no-op when up to date).
+# If a node_modules volume is broken, remove web and api first, then these three
+# volumes (never down -v):
 #   docker compose rm -sf web api
 #   docker volume rm gamification_frontend_node_modules \
 #     gamification_backend_node_modules gamification_shared_node_modules
@@ -26,10 +26,8 @@ services:
       - -c
       - |
         set -e
-        if [ ! -e apps/frontend/node_modules/vite ]; then
-          echo 'Dev override: frontend node_modules volume is empty, running pnpm install...'
-          pnpm install --frozen-lockfile --ignore-scripts
-        fi
+        echo 'Dev override: installing dependencies...'
+        pnpm install --frozen-lockfile --ignore-scripts
         pnpm --filter @gamification/shared build
         pnpm --filter @gamification/shared dev &
         exec pnpm --filter @gamification/frontend exec vite --host 0.0.0.0 --port 5173
@@ -47,10 +45,8 @@ services:
       - -c
       - |
         set -e
-        if [ ! -e apps/backend/node_modules/@nestjs/cli ]; then
-          echo 'Dev override: backend node_modules volume is empty, running pnpm install...'
-          pnpm install --frozen-lockfile --ignore-scripts
-        fi
+        echo 'Dev override: installing dependencies...'
+        pnpm install --frozen-lockfile --ignore-scripts
         pnpm --filter @gamification/shared build
         pnpm --filter @gamification/backend db:migrate
         pnpm --filter @gamification/backend build
