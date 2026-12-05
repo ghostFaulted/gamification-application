@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Role } from '@gamification/shared';
+import type { CourseSemester, DegreeLevel, Role, StudyForm } from '@gamification/shared';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from './client.js';
@@ -25,7 +25,9 @@ export {
   type ImportGroupStudentsResult,
 } from './group-students-import.js';
 
-export type CourseRecord = Course;
+export interface CourseRecord extends Course {
+  groupCount: number;
+}
 
 export interface GroupRecord {
   id: string;
@@ -55,8 +57,26 @@ export interface GroupCatalogRecord {
 export interface CreateCourseData {
   name: string;
   code: string | null;
+  academicYear: string;
+  semester: CourseSemester;
+  degreeLevel: DegreeLevel;
+  studyForm: StudyForm;
   description: string | null;
   createdBy: string | null;
+}
+
+export interface UpdateCourseData {
+  name?: string;
+  code?: string | null;
+  academicYear?: string;
+  semester?: CourseSemester;
+  degreeLevel?: DegreeLevel;
+  studyForm?: StudyForm;
+  description?: string | null;
+}
+
+export interface DeleteCourseOptions {
+  onlyIfEmpty?: boolean;
 }
 
 export interface CreateGroupData {
@@ -75,6 +95,10 @@ export interface UpdateGroupData {
 
 export interface FindGroupsFilter {
   lecturerId?: string;
+  courseId?: string;
+}
+
+export interface FindGroupCatalogFilter {
   courseId?: string;
 }
 
@@ -136,6 +160,13 @@ export class DuplicateCourseCodeError extends Error {
   constructor() {
     super('A course with this code already exists');
     this.name = 'DuplicateCourseCodeError';
+  }
+}
+
+export class CourseHasGroupsError extends Error {
+  constructor() {
+    super('Cannot delete a course that still has groups');
+    this.name = 'CourseHasGroupsError';
   }
 }
 
@@ -294,10 +325,13 @@ export async function findGroupStudents(
 }
 
 /**
- * Read-only catalog of all groups ordered by course name and group name.
+ * Read-only catalog of groups (optionally filtered by courseId) ordered by course and group name.
  * Intentionally omits group_students to avoid exposing membership or counts.
  */
-export async function findGroupCatalog(database: AppDatabase = db): Promise<GroupCatalogRecord[]> {
+export async function findGroupCatalog(
+  filter: FindGroupCatalogFilter = {},
+  database: AppDatabase = db,
+): Promise<GroupCatalogRecord[]> {
   return database
     .select({
       id: groups.id,
@@ -311,6 +345,7 @@ export async function findGroupCatalog(database: AppDatabase = db): Promise<Grou
     .from(groups)
     .innerJoin(courses, eq(groups.courseId, courses.id))
     .innerJoin(users, eq(groups.lecturerId, users.id))
+    .where(filter.courseId !== undefined ? eq(groups.courseId, filter.courseId) : undefined)
     .orderBy(asc(courses.name), asc(groups.name));
 }
 
@@ -421,13 +456,15 @@ export abstract class GroupsRepository {
   abstract findCourses(): Promise<CourseRecord[]>;
   abstract findCourseById(id: string): Promise<CourseRecord | null>;
   abstract createCourse(data: CreateCourseData): Promise<CourseRecord>;
+  abstract updateCourse(id: string, data: UpdateCourseData): Promise<CourseRecord | null>;
+  abstract deleteCourse(id: string, options?: DeleteCourseOptions): Promise<boolean>;
   abstract findGroups(filter?: FindGroupsFilter): Promise<GroupRecord[]>;
   abstract findGroupById(id: string): Promise<GroupRecord | null>;
   abstract createGroup(data: CreateGroupData): Promise<GroupRecord>;
   abstract updateGroup(id: string, data: UpdateGroupData): Promise<GroupRecord | null>;
   abstract deleteGroup(id: string): Promise<boolean>;
   abstract findGroupStudents(groupId: string): Promise<GroupStudentRecord[]>;
-  abstract findGroupCatalog(): Promise<GroupCatalogRecord[]>;
+  abstract findGroupCatalog(filter?: FindGroupCatalogFilter): Promise<GroupCatalogRecord[]>;
   abstract isStudentInGroup(groupId: string, studentId: string): Promise<boolean>;
   abstract insertPointTransaction(
     data: InsertPointTransactionData,
@@ -453,11 +490,49 @@ export class DrizzleGroupsRepository extends GroupsRepository {
   }
 
   async findCourses(): Promise<CourseRecord[]> {
-    return db.select().from(courses).orderBy(asc(courses.name));
+    return db
+      .select({
+        id: courses.id,
+        name: courses.name,
+        code: courses.code,
+        academicYear: courses.academicYear,
+        semester: courses.semester,
+        degreeLevel: courses.degreeLevel,
+        studyForm: courses.studyForm,
+        description: courses.description,
+        createdBy: courses.createdBy,
+        groupCount: sql<number>`count(${groups.id})::int`,
+        createdAt: courses.createdAt,
+        updatedAt: courses.updatedAt,
+      })
+      .from(courses)
+      .leftJoin(groups, eq(courses.id, groups.courseId))
+      .groupBy(courses.id)
+      .orderBy(asc(courses.name), asc(courses.academicYear));
   }
 
   async findCourseById(id: string): Promise<CourseRecord | null> {
-    const [row] = await db.select().from(courses).where(eq(courses.id, id)).limit(1);
+    const [row] = await db
+      .select({
+        id: courses.id,
+        name: courses.name,
+        code: courses.code,
+        academicYear: courses.academicYear,
+        semester: courses.semester,
+        degreeLevel: courses.degreeLevel,
+        studyForm: courses.studyForm,
+        description: courses.description,
+        createdBy: courses.createdBy,
+        groupCount: sql<number>`count(${groups.id})::int`,
+        createdAt: courses.createdAt,
+        updatedAt: courses.updatedAt,
+      })
+      .from(courses)
+      .leftJoin(groups, eq(courses.id, groups.courseId))
+      .where(eq(courses.id, id))
+      .groupBy(courses.id)
+      .limit(1);
+
     return row ?? null;
   }
 
@@ -468,12 +543,16 @@ export class DrizzleGroupsRepository extends GroupsRepository {
         .values({
           name: data.name,
           code: data.code,
+          academicYear: data.academicYear,
+          semester: data.semester,
+          degreeLevel: data.degreeLevel,
+          studyForm: data.studyForm,
           description: data.description,
           createdBy: data.createdBy,
         })
         .returning();
 
-      return created;
+      return { ...created, groupCount: 0 };
     } catch (error) {
       const pgError = extractPgError(error);
       if (pgError.code === '23505' && pgError.constraint === 'courses_code_unique') {
@@ -481,6 +560,85 @@ export class DrizzleGroupsRepository extends GroupsRepository {
       }
       throw error;
     }
+  }
+
+  async updateCourse(id: string, data: UpdateCourseData): Promise<CourseRecord | null> {
+    const patch: Partial<typeof courses.$inferInsert> = {
+      updatedAt: new Date(),
+    };
+    if (data.name !== undefined) {
+      patch.name = data.name;
+    }
+    if (data.code !== undefined) {
+      patch.code = data.code;
+    }
+    if (data.academicYear !== undefined) {
+      patch.academicYear = data.academicYear;
+    }
+    if (data.semester !== undefined) {
+      patch.semester = data.semester;
+    }
+    if (data.degreeLevel !== undefined) {
+      patch.degreeLevel = data.degreeLevel;
+    }
+    if (data.studyForm !== undefined) {
+      patch.studyForm = data.studyForm;
+    }
+    if (data.description !== undefined) {
+      patch.description = data.description;
+    }
+
+    let updatedId: string | undefined;
+    try {
+      const [updated] = await db
+        .update(courses)
+        .set(patch)
+        .where(eq(courses.id, id))
+        .returning({ id: courses.id });
+      updatedId = updated?.id;
+    } catch (error) {
+      const pgError = extractPgError(error);
+      if (pgError.code === '23505' && pgError.constraint === 'courses_code_unique') {
+        throw new DuplicateCourseCodeError();
+      }
+      throw error;
+    }
+
+    if (!updatedId) {
+      return null;
+    }
+    return this.findCourseById(updatedId);
+  }
+
+  async deleteCourse(id: string, options: DeleteCourseOptions = {}): Promise<boolean> {
+    if (!options.onlyIfEmpty) {
+      const rows = await db.delete(courses).where(eq(courses.id, id)).returning({ id: courses.id });
+      return rows.length > 0;
+    }
+
+    return db.transaction(async (tx) => {
+      // Lock the course row so a concurrent group creation cannot slip in between check and delete.
+      const [locked] = await tx
+        .select({ id: courses.id })
+        .from(courses)
+        .where(eq(courses.id, id))
+        .for('update');
+      if (!locked) {
+        return false;
+      }
+
+      const [existingGroup] = await tx
+        .select({ id: groups.id })
+        .from(groups)
+        .where(eq(groups.courseId, id))
+        .limit(1);
+      if (existingGroup) {
+        throw new CourseHasGroupsError();
+      }
+
+      const rows = await tx.delete(courses).where(eq(courses.id, id)).returning({ id: courses.id });
+      return rows.length > 0;
+    });
   }
 
   async findGroups(filter: FindGroupsFilter = {}): Promise<GroupRecord[]> {
@@ -516,8 +674,8 @@ export class DrizzleGroupsRepository extends GroupsRepository {
       .orderBy(asc(courses.name), asc(groups.name));
   }
 
-  async findGroupCatalog(): Promise<GroupCatalogRecord[]> {
-    return findGroupCatalog();
+  async findGroupCatalog(filter: FindGroupCatalogFilter = {}): Promise<GroupCatalogRecord[]> {
+    return findGroupCatalog(filter);
   }
 
   async findGroupById(id: string): Promise<GroupRecord | null> {

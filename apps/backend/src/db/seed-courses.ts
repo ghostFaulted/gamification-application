@@ -1,3 +1,11 @@
+import {
+  COURSE_SEMESTERS,
+  DEGREE_LEVELS,
+  STUDY_FORMS,
+  type CourseSemester,
+  type DegreeLevel,
+  type StudyForm,
+} from '@gamification/shared';
 import { db } from './client.js';
 import { courses } from './schema/index.js';
 import type { AppDatabase } from './users.repository.js';
@@ -5,6 +13,10 @@ import type { AppDatabase } from './users.repository.js';
 export interface SeedCourseInput {
   code: string;
   name: string;
+  academicYear: string;
+  semester: CourseSemester;
+  degreeLevel: DegreeLevel;
+  studyForm: StudyForm;
   description?: string;
 }
 
@@ -17,12 +29,41 @@ export interface SeedCoursesResult {
 
 const MAX_CODE_LENGTH = 64;
 const MAX_NAME_LENGTH = 160;
+const ACADEMIC_YEAR_PATTERN = /^(\d{4})\/(\d{2})$/;
 
 export const DEFAULT_DEV_SEED_COURSES: readonly SeedCourseInput[] = [
-  { code: 'PO', name: 'Programowanie obiektowe' },
-  { code: 'BD', name: 'Bazy danych' },
-  { code: 'IO', name: 'Inżynieria oprogramowania' },
-  { code: 'MS', name: 'Modelowanie i symulacja' },
+  {
+    code: 'PO',
+    name: 'Programowanie obiektowe',
+    academicYear: '2026/27',
+    semester: 'winter',
+    degreeLevel: 'engineer',
+    studyForm: 'full_time',
+  },
+  {
+    code: 'BD',
+    name: 'Bazy danych',
+    academicYear: '2026/27',
+    semester: 'winter',
+    degreeLevel: 'engineer',
+    studyForm: 'full_time',
+  },
+  {
+    code: 'IO',
+    name: 'Inżynieria oprogramowania',
+    academicYear: '2026/27',
+    semester: 'winter',
+    degreeLevel: 'engineer',
+    studyForm: 'full_time',
+  },
+  {
+    code: 'MS',
+    name: 'Modelowanie i symulacja',
+    academicYear: '2026/27',
+    semester: 'winter',
+    degreeLevel: 'engineer',
+    studyForm: 'full_time',
+  },
 ];
 
 /** Sample courses are development-only; any other NODE_ENV seeds none. */
@@ -31,6 +72,20 @@ export function resolveSeedCourses(env: NodeJS.ProcessEnv = process.env): SeedCo
     return [];
   }
   return DEFAULT_DEV_SEED_COURSES.map((entry) => ({ ...entry }));
+}
+
+function validateAcademicYear(raw: string, code: string): string {
+  const trimmed = raw.trim();
+  const match = ACADEMIC_YEAR_PATTERN.exec(trimmed);
+  if (!match) {
+    throw new Error(`Seed course "${code}" academicYear "${raw}" must match YYYY/YY`);
+  }
+  const startYear = Number(match[1]);
+  const endShort = Number(match[2]);
+  if (endShort !== (startYear + 1) % 100) {
+    throw new Error(`Seed course "${code}" academicYear "${trimmed}" must span consecutive years`);
+  }
+  return trimmed;
 }
 
 function normalizeCourse(entry: SeedCourseInput): SeedCourseInput {
@@ -42,7 +97,25 @@ function normalizeCourse(entry: SeedCourseInput): SeedCourseInput {
   if (name.length === 0 || name.length > MAX_NAME_LENGTH) {
     throw new Error(`Seed course "${code}" name must be 1-${MAX_NAME_LENGTH} characters`);
   }
-  return { code, name, description: entry.description?.trim() || undefined };
+  if (!(COURSE_SEMESTERS as readonly string[]).includes(entry.semester)) {
+    throw new Error(`Seed course "${code}" has invalid semester "${entry.semester}"`);
+  }
+  if (!(DEGREE_LEVELS as readonly string[]).includes(entry.degreeLevel)) {
+    throw new Error(`Seed course "${code}" has invalid degreeLevel "${entry.degreeLevel}"`);
+  }
+  if (!(STUDY_FORMS as readonly string[]).includes(entry.studyForm)) {
+    throw new Error(`Seed course "${code}" has invalid studyForm "${entry.studyForm}"`);
+  }
+
+  return {
+    code,
+    name,
+    academicYear: validateAcademicYear(entry.academicYear, code),
+    semester: entry.semester,
+    degreeLevel: entry.degreeLevel,
+    studyForm: entry.studyForm,
+    description: entry.description?.trim() || undefined,
+  };
 }
 
 export async function seedCourses(

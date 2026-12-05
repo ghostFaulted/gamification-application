@@ -1,9 +1,16 @@
 import { BadRequestException } from '@nestjs/common';
-import type {
-  AwardPointsRequest,
-  CreateCourseRequest,
-  CreateGroupRequest,
-  UpdateGroupRequest,
+import {
+  COURSE_SEMESTERS,
+  DEGREE_LEVELS,
+  STUDY_FORMS,
+  type AwardPointsRequest,
+  type CourseSemester,
+  type CreateCourseRequest,
+  type CreateGroupRequest,
+  type DegreeLevel,
+  type StudyForm,
+  type UpdateCourseRequest,
+  type UpdateGroupRequest,
 } from '@gamification/shared';
 
 export const MAX_COURSE_NAME_LENGTH = 160;
@@ -16,6 +23,7 @@ export const MAX_POINTS_COMMENT_LENGTH = 500;
 export const MAX_POINTS_AMOUNT_ABS = 100_000_000;
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ACADEMIC_YEAR_PATTERN = /^(\d{4})\/(\d{2})$/;
 
 function assertPlainObject(body: unknown): Record<string, unknown> {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
@@ -69,9 +77,37 @@ function parseOptionalNullableText(
   return trimmed;
 }
 
+function parseAcademicYear(value: unknown): string {
+  if (typeof value !== 'string') {
+    throw new BadRequestException('academicYear must be a string');
+  }
+  const trimmed = value.trim();
+  const match = ACADEMIC_YEAR_PATTERN.exec(trimmed);
+  if (!match) {
+    throw new BadRequestException('academicYear must match format YYYY/YY (e.g. 2026/27)');
+  }
+  const startYear = Number(match[1]);
+  const endShort = Number(match[2]);
+  if (endShort !== (startYear + 1) % 100) {
+    throw new BadRequestException('academicYear must span two consecutive years (e.g. 2026/27)');
+  }
+  return trimmed;
+}
+
+function parseEnum<T extends string>(value: unknown, allowed: readonly T[], fieldName: string): T {
+  if (typeof value !== 'string' || !(allowed as readonly string[]).includes(value)) {
+    throw new BadRequestException(`${fieldName} must be one of: ${allowed.join(', ')}`);
+  }
+  return value as T;
+}
+
 export interface ValidatedCreateCourseInput {
   name: string;
   code: string | null;
+  academicYear: string;
+  semester: CourseSemester;
+  degreeLevel: DegreeLevel;
+  studyForm: StudyForm;
   description: string | null;
 }
 
@@ -81,9 +117,59 @@ export function parseCreateCourseBody(rawBody: unknown): ValidatedCreateCourseIn
   return {
     name: parseRequiredText(body.name, 'name', MAX_COURSE_NAME_LENGTH),
     code: parseOptionalNullableText(body.code, 'code', MAX_COURSE_CODE_LENGTH) ?? null,
+    academicYear: parseAcademicYear(body.academicYear),
+    semester: parseEnum(body.semester, COURSE_SEMESTERS, 'semester'),
+    degreeLevel: parseEnum(body.degreeLevel, DEGREE_LEVELS, 'degreeLevel'),
+    studyForm: parseEnum(body.studyForm, STUDY_FORMS, 'studyForm'),
     description:
       parseOptionalNullableText(body.description, 'description', MAX_DESCRIPTION_LENGTH) ?? null,
   };
+}
+
+export interface ValidatedUpdateCourseInput {
+  name?: string;
+  code?: string | null;
+  academicYear?: string;
+  semester?: CourseSemester;
+  degreeLevel?: DegreeLevel;
+  studyForm?: StudyForm;
+  description?: string | null;
+}
+
+export function parseUpdateCourseBody(rawBody: unknown): ValidatedUpdateCourseInput {
+  const body = assertPlainObject(rawBody) as Partial<Record<keyof UpdateCourseRequest, unknown>>;
+  const result: ValidatedUpdateCourseInput = {};
+
+  if (body.name !== undefined) {
+    result.name = parseRequiredText(body.name, 'name', MAX_COURSE_NAME_LENGTH);
+  }
+  if (body.code !== undefined) {
+    result.code = parseOptionalNullableText(body.code, 'code', MAX_COURSE_CODE_LENGTH) ?? null;
+  }
+  if (body.academicYear !== undefined) {
+    result.academicYear = parseAcademicYear(body.academicYear);
+  }
+  if (body.semester !== undefined) {
+    result.semester = parseEnum(body.semester, COURSE_SEMESTERS, 'semester');
+  }
+  if (body.degreeLevel !== undefined) {
+    result.degreeLevel = parseEnum(body.degreeLevel, DEGREE_LEVELS, 'degreeLevel');
+  }
+  if (body.studyForm !== undefined) {
+    result.studyForm = parseEnum(body.studyForm, STUDY_FORMS, 'studyForm');
+  }
+  if (body.description !== undefined) {
+    result.description =
+      parseOptionalNullableText(body.description, 'description', MAX_DESCRIPTION_LENGTH) ?? null;
+  }
+
+  if (Object.keys(result).length === 0) {
+    throw new BadRequestException(
+      'At least one updatable field (name, code, academicYear, semester, degreeLevel, studyForm, description) is required',
+    );
+  }
+
+  return result;
 }
 
 export interface ValidatedCreateGroupInput {

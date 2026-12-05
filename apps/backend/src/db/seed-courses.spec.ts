@@ -1,7 +1,19 @@
-import { DEFAULT_DEV_SEED_COURSES, resolveSeedCourses, seedCourses } from './seed-courses.js';
+import {
+  DEFAULT_DEV_SEED_COURSES,
+  resolveSeedCourses,
+  seedCourses,
+  type SeedCourseInput,
+} from './seed-courses.js';
 import type { AppDatabase } from './users.repository.js';
 
-type Row = { code: string; name: string };
+type Row = SeedCourseInput;
+
+const BASE_COURSE: Omit<SeedCourseInput, 'code' | 'name'> = {
+  academicYear: '2026/27',
+  semester: 'winter',
+  degreeLevel: 'engineer',
+  studyForm: 'full_time',
+};
 
 function createFakeDb(existingCodes: Set<string>) {
   const insertedCalls: Row[][] = [];
@@ -37,8 +49,12 @@ function createFakeDb(existingCodes: Set<string>) {
 }
 
 describe('resolveSeedCourses', () => {
-  it('returns the default sample courses when NODE_ENV=development', () => {
-    expect(resolveSeedCourses({ NODE_ENV: 'development' })).toEqual(DEFAULT_DEV_SEED_COURSES);
+  it('returns the default sample courses with syllabus fields when NODE_ENV=development', () => {
+    const resolved = resolveSeedCourses({ NODE_ENV: 'development' });
+    expect(resolved).toEqual(DEFAULT_DEV_SEED_COURSES);
+    for (const entry of resolved) {
+      expect(entry.academicYear).toMatch(/^\d{4}\/\d{2}$/);
+    }
   });
 
   it.each([undefined, '', 'production', 'staging', 'test'])(
@@ -82,20 +98,32 @@ describe('seedCourses', () => {
 
     const result = await seedCourses(
       [
-        { code: ' AB ', name: ' Kurs A ' },
-        { code: 'ab', name: 'Kurs A duplikat' },
+        { ...BASE_COURSE, code: ' AB ', name: ' Kurs A ', academicYear: ' 2026/27 ' },
+        { ...BASE_COURSE, code: 'ab', name: 'Kurs A duplikat' },
       ],
       fakeDb,
     );
 
     expect(result.createdCodes).toEqual(['AB']);
-    expect(insertedCalls).toEqual([[{ code: 'AB', name: 'Kurs A', description: undefined }]]);
+    expect(insertedCalls).toEqual([
+      [{ ...BASE_COURSE, code: 'AB', name: 'Kurs A', description: undefined }],
+    ]);
   });
 
-  it('throws on an empty code or name', async () => {
+  it('throws on an empty code, name or invalid academicYear', async () => {
     const { fakeDb } = createFakeDb(new Set());
 
-    await expect(seedCourses([{ code: ' ', name: 'X' }], fakeDb)).rejects.toThrow(/code/);
-    await expect(seedCourses([{ code: 'X', name: '' }], fakeDb)).rejects.toThrow(/name/);
+    await expect(seedCourses([{ ...BASE_COURSE, code: ' ', name: 'X' }], fakeDb)).rejects.toThrow(
+      /code/,
+    );
+    await expect(seedCourses([{ ...BASE_COURSE, code: 'X', name: '' }], fakeDb)).rejects.toThrow(
+      /name/,
+    );
+    await expect(
+      seedCourses([{ ...BASE_COURSE, code: 'X', name: 'Kurs', academicYear: '2026/28' }], fakeDb),
+    ).rejects.toThrow(/consecutive/);
+    await expect(
+      seedCourses([{ ...BASE_COURSE, code: 'X', name: 'Kurs', academicYear: '2026-27' }], fakeDb),
+    ).rejects.toThrow(/YYYY\/YY/);
   });
 });
