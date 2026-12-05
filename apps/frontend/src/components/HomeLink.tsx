@@ -8,7 +8,7 @@ export function HomeLink({ className, children }: { className?: string; children
   const { user } = useAuth();
 
   return (
-    <Link to={homePath(user)} className={className} aria-label="Strona główna">
+    <Link to={homePath(user)} className={className}>
       {children}
     </Link>
   );

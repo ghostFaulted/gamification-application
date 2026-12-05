@@ -45,7 +45,7 @@ describe('AppHeader', () => {
 
     for (const user of cases) {
       renderHeader(user);
-      const link = screen.getByRole('link', { name: 'Strona główna' });
+      const link = screen.getByRole('link', { name: 'Grywalizacja' });
       expect(link.getAttribute('href')).toBe(homePath(user));
       cleanup();
     }
