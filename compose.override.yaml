@@ -40,6 +40,8 @@ services:
       - ./tsconfig.base.json:/app/tsconfig.base.json:ro
       - backend_node_modules:/app/apps/backend/node_modules
       - shared_node_modules:/app/packages/shared/node_modules
+    environment:
+      SEED_ON_START: ${SEED_ON_START:-true}
     command:
       - /bin/sh
       - -c
