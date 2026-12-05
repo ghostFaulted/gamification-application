@@ -32,6 +32,7 @@ import {
   type UpdateGroupData,
   type UpdateCourseData,
   type UserSummary,
+  type StudentPointsSnapshot,
   classifyImportedStudents,
   prepareImportLogins,
 } from '../src/db';
@@ -200,6 +201,47 @@ class InMemoryGroupsRepository extends GroupsRepository {
       await this.deleteGroup(groupId);
     }
     return this.courses.delete(id);
+  }
+
+  async findStudentPointsSnapshot(studentId: string): Promise<StudentPointsSnapshot> {
+    const enrolledGroups = Array.from(this.groups.values())
+      .filter((raw) => (this.students.get(raw.id) ?? []).some((s) => s.id === studentId))
+      .map((raw) => {
+        const hydrated = this.hydrateGroup(raw);
+        const member = (this.students.get(raw.id) ?? []).find((s) => s.id === studentId)!;
+        return {
+          groupId: hydrated.id,
+          groupName: hydrated.name,
+          courseId: hydrated.courseId,
+          courseName: hydrated.courseName,
+          courseCode: hydrated.courseCode,
+          semester: hydrated.semester,
+          lecturerLogin: hydrated.lecturerLogin,
+          assignedAt: member.assignedAt,
+          pointsTotal: this.sumPoints(raw.id, studentId),
+        };
+      })
+      .sort(
+        (a, b) =>
+          a.courseName.localeCompare(b.courseName) || a.groupName.localeCompare(b.groupName),
+      );
+
+    const enrolledGroupIds = new Set(enrolledGroups.map((g) => g.groupId));
+    const transactions = this.pointTransactions
+      .filter((row) => row.studentId === studentId && enrolledGroupIds.has(row.groupId))
+      .slice()
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
+      .map((row) => ({
+        id: row.id,
+        groupId: row.groupId,
+        amount: Number(row.amount),
+        comment: row.comment,
+        awardedBy: row.awardedBy,
+        awardedByLogin: row.awardedBy ? (this.users.get(row.awardedBy)?.login ?? null) : null,
+        createdAt: row.createdAt,
+      }));
+
+    return { groups: enrolledGroups, transactions };
   }
 
   async findGroupCatalog(filter: FindGroupCatalogFilter = {}): Promise<GroupCatalogRecord[]> {
@@ -2132,6 +2174,177 @@ describe('Courses and Groups CRUD (e2e)', () => {
         .set('Cookie', cookieFor(LECTURER_1))
         .send({ amount: 99_999_999.99 })
         .expect(201);
+    });
+  });
+
+  describe('GET /api/student/points (SCRUM-125)', () => {
+    const STUDENT_2_ID = '55555555-5555-4555-8555-555555555555';
+
+    it('enforces student-only access (401 anonymous, 403 lecturer/admin) and returns [] when unenrolled', async () => {
+      await request(app.getHttpServer()).get('/api/student/points').expect(401);
+      await request(app.getHttpServer())
+        .get('/api/student/points')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(403);
+      await request(app.getHttpServer())
+        .get('/api/student/points')
+        .set('Cookie', cookieFor(ADMIN_1))
+        .expect(403);
+
+      const empty = await request(app.getHttpServer())
+        .get('/api/student/points')
+        .set('Cookie', cookieFor(STUDENT_1))
+        .expect(200);
+      expect(empty.body).toEqual([]);
+    });
+
+    it('returns only enrolled groups with chronological history and never leaks other students or foreign groups', async () => {
+      const algRes = await request(app.getHttpServer())
+        .post('/api/courses')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send(coursePayload({ name: 'Algorytmy', code: 'ALG' }))
+        .expect(201);
+      const bdRes = await request(app.getHttpServer())
+        .post('/api/courses')
+        .set('Cookie', cookieFor(LECTURER_2))
+        .send(coursePayload({ name: 'Bazy danych', code: null }))
+        .expect(201);
+
+      const groupA = (
+        await request(app.getHttpServer())
+          .post('/api/groups')
+          .set('Cookie', cookieFor(LECTURER_1))
+          .send({ courseId: algRes.body.id, name: 'Grupa A', semester: '2026/27-Z' })
+          .expect(201)
+      ).body.id as string;
+
+      const groupB = (
+        await request(app.getHttpServer())
+          .post('/api/groups')
+          .set('Cookie', cookieFor(LECTURER_2))
+          .send({ courseId: bdRes.body.id, name: 'Grupa B' })
+          .expect(201)
+      ).body.id as string;
+
+      const foreignGroup = (
+        await request(app.getHttpServer())
+          .post('/api/groups')
+          .set('Cookie', cookieFor(LECTURER_2))
+          .send({ courseId: bdRes.body.id, name: 'Tajna grupa' })
+          .expect(201)
+      ).body.id as string;
+
+      const now = new Date('2026-12-01T10:00:00.000Z');
+      repository.users.set(STUDENT_2_ID, {
+        id: STUDENT_2_ID,
+        login: 's500999',
+        role: 'student',
+      });
+      repository.students.set(groupA, [
+        { id: STUDENT_1.id, login: STUDENT_1.login, assignedAt: now },
+        { id: STUDENT_2_ID, login: 's500999', assignedAt: now },
+      ]);
+      repository.students.set(groupB, [
+        { id: STUDENT_1.id, login: STUDENT_1.login, assignedAt: now },
+      ]);
+      repository.students.set(foreignGroup, [
+        { id: STUDENT_2_ID, login: 's500999', assignedAt: now },
+      ]);
+
+      // Awards for STUDENT_1 in groupA
+      await request(app.getHttpServer())
+        .post(`/api/groups/${groupA}/students/${STUDENT_1.id}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ amount: 2.5, comment: 'Aktywność' })
+        .expect(201);
+      await request(app.getHttpServer())
+        .post(`/api/groups/${groupA}/students/${STUDENT_1.id}/points`)
+        .set('Cookie', cookieFor(ADMIN_1))
+        .send({ amount: -0.5, comment: 'Korekta' })
+        .expect(201);
+
+      // Awards for STUDENT_2 (must never appear in STUDENT_1 response)
+      await request(app.getHttpServer())
+        .post(`/api/groups/${groupA}/students/${STUDENT_2_ID}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ amount: 10, comment: 'Cudzy wpis w tej samej grupie' })
+        .expect(201);
+      await request(app.getHttpServer())
+        .post(`/api/groups/${foreignGroup}/students/${STUDENT_2_ID}/points`)
+        .set('Cookie', cookieFor(LECTURER_2))
+        .send({ amount: 7, comment: 'Cudzy wpis w obcej grupie' })
+        .expect(201);
+
+      // Simulate deleted awarding user on second transaction and ensure distinct timestamps.
+      const ownAwards = repository.pointTransactions.filter(
+        (tx) => tx.groupId === groupA && tx.studentId === STUDENT_1.id,
+      );
+      ownAwards[0].createdAt = new Date('2026-12-01T11:00:00.000Z');
+      ownAwards[1].createdAt = new Date('2026-12-01T11:05:00.000Z');
+      ownAwards[1].awardedBy = null;
+
+      const res = await request(app.getHttpServer())
+        .get('/api/student/points')
+        .set('Cookie', cookieFor(STUDENT_1))
+        .expect(200);
+
+      expect(res.body).toEqual([
+        {
+          groupId: groupA,
+          groupName: 'Grupa A',
+          courseId: algRes.body.id,
+          courseName: 'Algorytmy',
+          courseCode: 'ALG',
+          semester: '2026/27-Z',
+          lecturerLogin: 'lecturer1',
+          assignedAt: '2026-12-01T10:00:00.000Z',
+          pointsTotal: 2,
+          transactions: [
+            {
+              id: ownAwards[0].id,
+              amount: 2.5,
+              comment: 'Aktywność',
+              awardedBy: LECTURER_1.id,
+              awardedByLogin: 'lecturer1',
+              createdAt: '2026-12-01T11:00:00.000Z',
+            },
+            {
+              id: ownAwards[1].id,
+              amount: -0.5,
+              comment: 'Korekta',
+              awardedBy: null,
+              awardedByLogin: null,
+              createdAt: '2026-12-01T11:05:00.000Z',
+            },
+          ],
+        },
+        {
+          groupId: groupB,
+          groupName: 'Grupa B',
+          courseId: bdRes.body.id,
+          courseName: 'Bazy danych',
+          courseCode: null,
+          semester: null,
+          lecturerLogin: 'lecturer2',
+          assignedAt: '2026-12-01T10:00:00.000Z',
+          pointsTotal: 0,
+          transactions: [],
+        },
+      ]);
+
+      const serialized = JSON.stringify(res.body);
+      expect(serialized).not.toContain(STUDENT_2_ID);
+      expect(serialized).not.toContain('s500999');
+      expect(serialized).not.toContain('Tajna grupa');
+      expect(serialized).not.toContain('Cudzy wpis');
+
+      // Unenroll STUDENT_1 from groupA -> groupA and its points are excluded.
+      repository.students.set(groupA, [{ id: STUDENT_2_ID, login: 's500999', assignedAt: now }]);
+      const afterUnenroll = await request(app.getHttpServer())
+        .get('/api/student/points')
+        .set('Cookie', cookieFor(STUDENT_1))
+        .expect(200);
+      expect(afterUnenroll.body.map((g: { groupId: string }) => g.groupId)).toEqual([groupB]);
     });
   });
 });

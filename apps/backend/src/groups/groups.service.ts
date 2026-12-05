@@ -13,6 +13,7 @@ import type {
   GroupStudentDto,
   GroupStudentPointsDto,
   GroupStudentsImportReport,
+  PointTransactionHistoryItem,
 } from '@gamification/shared';
 import type { AuthUserPayload } from '../auth/token.service';
 import {
@@ -33,6 +34,20 @@ import type {
   ValidatedUpdateCourseInput,
   ValidatedUpdateGroupInput,
 } from './groups.validation';
+
+// TODO(SCRUM-116): replace with @gamification/shared import after the shared DTO PR is merged.
+export interface StudentGroupPointsDto {
+  groupId: string;
+  groupName: string;
+  courseId: string;
+  courseName: string;
+  courseCode: string | null;
+  semester: string | null;
+  lecturerLogin: string;
+  assignedAt: string;
+  pointsTotal: number;
+  transactions: PointTransactionHistoryItem[];
+}
 
 function toCourseDto(record: CourseRecord): CourseDto {
   return {
@@ -228,6 +243,39 @@ export class GroupsService {
       login: student.login,
       pointsTotal: student.pointsTotal,
       transactions: historyByStudent.get(student.id) ?? [],
+    }));
+  }
+
+  async listStudentPoints(actor: AuthUserPayload): Promise<StudentGroupPointsDto[]> {
+    const { groups: studentGroups, transactions } = await this.repository.findStudentPointsSnapshot(
+      actor.sub,
+    );
+
+    const historyByGroup = new Map<string, PointTransactionHistoryItem[]>();
+    for (const tx of transactions) {
+      const list = historyByGroup.get(tx.groupId) ?? [];
+      list.push({
+        id: tx.id,
+        amount: tx.amount,
+        comment: tx.comment,
+        awardedBy: tx.awardedBy,
+        awardedByLogin: tx.awardedByLogin,
+        createdAt: tx.createdAt.toISOString(),
+      });
+      historyByGroup.set(tx.groupId, list);
+    }
+
+    return studentGroups.map((group) => ({
+      groupId: group.groupId,
+      groupName: group.groupName,
+      courseId: group.courseId,
+      courseName: group.courseName,
+      courseCode: group.courseCode,
+      semester: group.semester,
+      lecturerLogin: group.lecturerLogin,
+      assignedAt: group.assignedAt.toISOString(),
+      pointsTotal: group.pointsTotal,
+      transactions: historyByGroup.get(group.groupId) ?? [],
     }));
   }
 

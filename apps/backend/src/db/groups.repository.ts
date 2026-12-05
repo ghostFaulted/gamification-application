@@ -149,6 +149,34 @@ export interface GroupPointsSnapshot {
   transactions: GroupPointTransactionRecord[];
 }
 
+export interface StudentGroupBalanceRecord {
+  groupId: string;
+  groupName: string;
+  courseId: string;
+  courseName: string;
+  courseCode: string | null;
+  semester: string | null;
+  lecturerLogin: string;
+  assignedAt: Date;
+  pointsTotal: number;
+}
+
+export interface StudentPointTransactionRecord {
+  id: string;
+  groupId: string;
+  amount: number;
+  comment: string | null;
+  awardedBy: string | null;
+  awardedByLogin: string | null;
+  createdAt: Date;
+}
+
+/** Enrolled groups and their point transactions for one student under REPEATABLE READ. */
+export interface StudentPointsSnapshot {
+  groups: StudentGroupBalanceRecord[];
+  transactions: StudentPointTransactionRecord[];
+}
+
 export class GroupNotFoundError extends Error {
   constructor() {
     super('Group not found');
@@ -451,6 +479,103 @@ export async function findGroupPointsSnapshot(
   });
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Groups the student is currently enrolled in (group_students), with course metadata,
+ * lecturer login and pointsTotal = SUM(amount) in each group.
+ */
+export async function findStudentGroupBalances(
+  studentId: string,
+  database: AppDatabase = db,
+): Promise<StudentGroupBalanceRecord[]> {
+  return database
+    .select({
+      groupId: groups.id,
+      groupName: groups.name,
+      courseId: courses.id,
+      courseName: courses.name,
+      courseCode: courses.code,
+      semester: groups.semester,
+      lecturerLogin: users.login,
+      assignedAt: groupStudents.assignedAt,
+      pointsTotal: sql<number>`coalesce(sum(${pointTransactions.amount}), 0)`.mapWith(Number),
+    })
+    .from(groupStudents)
+    .innerJoin(groups, eq(groupStudents.groupId, groups.id))
+    .innerJoin(courses, eq(groups.courseId, courses.id))
+    .innerJoin(users, eq(groups.lecturerId, users.id))
+    .leftJoin(
+      pointTransactions,
+      and(
+        eq(pointTransactions.groupId, groupStudents.groupId),
+        eq(pointTransactions.studentId, groupStudents.studentId),
+      ),
+    )
+    .where(eq(groupStudents.studentId, studentId))
+    .groupBy(groups.id, courses.id, users.id, groupStudents.assignedAt)
+    .orderBy(asc(courses.name), asc(groups.name));
+}
+
+/**
+ * Chronological point transactions for one student strictly across groups they are still
+ * enrolled in (INNER JOIN group_students prevents leaking unenrolled group history).
+ */
+export async function findStudentPointTransactions(
+  studentId: string,
+  database: AppDatabase = db,
+): Promise<StudentPointTransactionRecord[]> {
+  const awardedByUsers = alias(users, 'awarded_by_users');
+  const rows = await database
+    .select({
+      id: pointTransactions.id,
+      groupId: pointTransactions.groupId,
+      amount: pointTransactions.amount,
+      comment: pointTransactions.comment,
+      awardedBy: pointTransactions.awardedBy,
+      awardedByLogin: awardedByUsers.login,
+      createdAt: pointTransactions.createdAt,
+    })
+    .from(pointTransactions)
+    .innerJoin(
+      groupStudents,
+      and(
+        eq(groupStudents.groupId, pointTransactions.groupId),
+        eq(groupStudents.studentId, pointTransactions.studentId),
+      ),
+    )
+    .leftJoin(awardedByUsers, eq(pointTransactions.awardedBy, awardedByUsers.id))
+    .where(eq(pointTransactions.studentId, studentId))
+    .orderBy(asc(pointTransactions.createdAt), asc(pointTransactions.id));
+
+  return rows.map((row) => ({
+    ...row,
+    amount: Number(row.amount),
+  }));
+}
+
+/**
+ * Student group balances and transaction history under one REPEATABLE READ snapshot.
+ */
+export async function findStudentPointsSnapshot(
+  studentId: string,
+  database: AppDatabase = db,
+): Promise<StudentPointsSnapshot> {
+  if (!UUID_PATTERN.test(studentId)) {
+    return { groups: [], transactions: [] };
+  }
+  return database.transaction(async (tx) => {
+    await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`);
+    const snapshotDb = tx as unknown as AppDatabase;
+    const studentGroups = await findStudentGroupBalances(studentId, snapshotDb);
+    if (studentGroups.length === 0) {
+      return { groups: [], transactions: [] };
+    }
+    const transactions = await findStudentPointTransactions(studentId, snapshotDb);
+    return { groups: studentGroups, transactions };
+  });
+}
+
 export abstract class GroupsRepository {
   abstract findUserById(id: string): Promise<UserSummary | null>;
   abstract findCourses(): Promise<CourseRecord[]>;
@@ -460,6 +585,7 @@ export abstract class GroupsRepository {
   abstract deleteCourse(id: string, options?: DeleteCourseOptions): Promise<boolean>;
   abstract findGroups(filter?: FindGroupsFilter): Promise<GroupRecord[]>;
   abstract findGroupById(id: string): Promise<GroupRecord | null>;
+  abstract findStudentPointsSnapshot(studentId: string): Promise<StudentPointsSnapshot>;
   abstract createGroup(data: CreateGroupData): Promise<GroupRecord>;
   abstract updateGroup(id: string, data: UpdateGroupData): Promise<GroupRecord | null>;
   abstract deleteGroup(id: string): Promise<boolean>;
@@ -800,5 +926,8 @@ export class DrizzleGroupsRepository extends GroupsRepository {
     logins: readonly string[],
   ): Promise<ImportGroupStudentsResult> {
     return importGroupStudents(groupId, logins);
+  }
+  async findStudentPointsSnapshot(studentId: string): Promise<StudentPointsSnapshot> {
+    return findStudentPointsSnapshot(studentId);
   }
 }
