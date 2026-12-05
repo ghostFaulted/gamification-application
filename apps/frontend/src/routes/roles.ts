@@ -10,6 +10,11 @@ export const ROLE_HOME: Record<Role, string> = {
   admin: '/admin',
 };
 
+/** Start page of the signed-in role, or /login when nobody is signed in. */
+export function homePath(user: { role: Role } | null | undefined): string {
+  return user ? ROLE_HOME[user.role] : '/login';
+}
+
 /** Group list (SCRUM-76). Lecturers land here after login; admins can open it too. */
 export const GROUPS_LIST_PATH = '/lecturer';
 

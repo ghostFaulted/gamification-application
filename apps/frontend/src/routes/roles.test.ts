@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   GROUPS_LIST_PATH,
+  ROLE_HOME,
   STUDENT_GROUPS_PATH,
   groupEditPath,
   groupImportPath,
   groupPath,
+  homePath,
 } from './roles';
 
 describe('group paths', () => {
@@ -22,5 +24,15 @@ describe('group paths', () => {
     expect(groupPath('a/b')).toBe('/lecturer/groups/a%2Fb');
     expect(groupEditPath('a/b')).toBe('/lecturer/groups/a%2Fb/edit');
     expect(groupImportPath('a/b')).toBe('/lecturer/groups/a%2Fb/import');
+  });
+});
+
+describe('homePath', () => {
+  it('returns the start page of a signed-in role, or /login when signed out', () => {
+    expect(homePath({ role: 'student' })).toBe(ROLE_HOME.student);
+    expect(homePath({ role: 'lecturer' })).toBe(ROLE_HOME.lecturer);
+    expect(homePath({ role: 'admin' })).toBe(ROLE_HOME.admin);
+    expect(homePath(null)).toBe('/login');
+    expect(homePath(undefined)).toBe('/login');
   });
 });

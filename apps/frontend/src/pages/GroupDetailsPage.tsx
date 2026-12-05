@@ -45,7 +45,11 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
   const [refreshError, setRefreshError] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [awardTarget, setAwardTarget] = useState<GroupStudentDto | null>(null);
+  const [awardTarget, setAwardTarget] = useState<{
+    student: GroupStudentDto;
+    amountText: string;
+  } | null>(null);
+  const [externalAward, setExternalAward] = useState<AwardPointsResponse | null>(null);
   const navigate = useNavigate();
   const fileInput = useRef<HTMLInputElement>(null);
   const refreshAbort = useRef<AbortController | null>(null);
@@ -133,8 +137,7 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
     }
   }
 
-  function handleAwarded(result: AwardPointsResponse) {
-    const login = awardTarget?.login ?? '';
+  function applyAwardResult(result: AwardPointsResponse) {
     setState((current) => {
       if (current.status !== 'ready') return current;
       return {
@@ -146,6 +149,12 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
         ),
       };
     });
+  }
+
+  function handleAwarded(result: AwardPointsResponse) {
+    const login = awardTarget?.student.login ?? '';
+    applyAwardResult(result);
+    setExternalAward(result);
     setAwardTarget(null);
     setToast({ type: 'success', message: awardSuccessToast(result.amount, login) });
   }
@@ -253,7 +262,14 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
             </div>
           )}
 
-          <GroupStudentsPanel students={state.students} onAward={setAwardTarget} />
+          <GroupStudentsPanel
+            groupId={state.group.id}
+            students={state.students}
+            onAward={(student, amountText) => setAwardTarget({ student, amountText })}
+            onAwarded={applyAwardResult}
+            onAwardError={(message) => setToast({ type: 'error', message })}
+            externalAward={externalAward}
+          />
 
           {deleteOpen && (
             <DeleteGroupDialog
@@ -272,7 +288,8 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
           {awardTarget && (
             <AwardPointsDialog
               groupId={state.group.id}
-              student={awardTarget}
+              student={awardTarget.student}
+              initialAmountText={awardTarget.amountText}
               onCancel={() => setAwardTarget(null)}
               onAwarded={handleAwarded}
             />
@@ -284,11 +301,19 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
 }
 
 function GroupStudentsPanel({
+  groupId,
   students,
   onAward,
+  onAwarded,
+  onAwardError,
+  externalAward,
 }: {
+  groupId: string;
   students: readonly GroupStudentDto[];
-  onAward: (student: GroupStudentDto) => void;
+  onAward: (student: GroupStudentDto, amountText: string) => void;
+  onAwarded: (result: AwardPointsResponse) => void;
+  onAwardError: (message: string) => void;
+  externalAward?: AwardPointsResponse | null;
 }) {
   return (
     <section className="group-view__panel" aria-labelledby="group-students-title">
@@ -304,7 +329,14 @@ function GroupStudentsPanel({
           </p>
         </div>
       ) : (
-        <GroupStudentsTable students={students} onAward={onAward} />
+        <GroupStudentsTable
+          groupId={groupId}
+          students={students}
+          onAward={onAward}
+          onAwarded={onAwarded}
+          onAwardError={onAwardError}
+          externalAward={externalAward}
+        />
       )}
     </section>
   );

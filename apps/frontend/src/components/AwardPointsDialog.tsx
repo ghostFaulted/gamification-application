@@ -1,18 +1,28 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AwardPointsResponse, GroupStudentDto } from '@gamification/shared';
 import { awardPointsErrorMessage, awardStudentPoints } from '../api/groups';
 import {
   COMMENT_MAX_LENGTH,
   MAX_AWARD_AMOUNT,
-  POINT_PRESETS,
   POINT_STEP,
   addPointStep,
+  awardAmountFieldError,
+  awardAmountStepperBase,
+  awardAmountInputRejection,
+  awardAmountLimitMessage,
   clampAwardAmount,
   formatPoints,
-  isAwardableAmount,
+  isAllowedAwardAmountInput,
+  parseAwardAmountInput,
+  prefillAwardAmountInput,
 } from '../points';
 import { Alert, Dialog } from './ui';
 import './AwardPointsDialog.css';
+
+function initialAmountTextFromNumber(initialAmount: number): string {
+  const value = clampAwardAmount(initialAmount);
+  return value === 0 ? '' : formatPoints(value);
+}
 
 export function AwardPointsDialog({
   groupId,
@@ -20,34 +30,100 @@ export function AwardPointsDialog({
   onCancel,
   onAwarded,
   initialAmount = 0,
+  initialAmountText,
 }: {
   groupId: string;
   student: Pick<GroupStudentDto, 'id' | 'login'>;
   onCancel: () => void;
   onAwarded: (result: AwardPointsResponse) => void;
-  /** Starting amount (clamped to the backend limit); the dialog normally starts at 0. */
+  /** Starting amount (clamped to the backend limit); the dialog normally starts empty. */
   initialAmount?: number;
+  /**
+   * Raw or typed draft from the inline field. When provided (including ''), this is
+   * used instead of initialAmount: valid amounts are normalized, partial/invalid text is kept.
+   */
+  initialAmountText?: string;
 }) {
-  const [amount, setAmount] = useState(() => clampAwardAmount(initialAmount));
+  const [amountText, setAmountText] = useState(() =>
+    initialAmountText !== undefined
+      ? prefillAwardAmountInput(initialAmountText)
+      : initialAmountTextFromNumber(initialAmount),
+  );
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const canSubmit = isAwardableAmount(amount) && !submitting;
+  const [limitHint, setLimitHint] = useState<string | null>(null);
+  const limitHintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inFlight = useRef(false);
+  const parsed = parseAwardAmountInput(amountText);
+  const amountError = awardAmountFieldError(amountText);
+  const canSubmit = parsed.ok && !submitting;
+  const stepperSource = clampAwardAmount(awardAmountStepperBase(amountText));
+  const atMin = stepperSource <= -MAX_AWARD_AMOUNT;
+  const atMax = stepperSource >= MAX_AWARD_AMOUNT;
+  const valueRowInvalid = Boolean(amountError || limitHint);
+  const fieldMessage = limitHint ?? amountError;
+
+  function clearLimitHint() {
+    if (limitHintTimer.current) {
+      clearTimeout(limitHintTimer.current);
+      limitHintTimer.current = null;
+    }
+    setLimitHint(null);
+  }
+
+  function showLimitHint(reason: 'decimals' | 'range' | 'invalid') {
+    setLimitHint(awardAmountLimitMessage(reason));
+    if (limitHintTimer.current) clearTimeout(limitHintTimer.current);
+    limitHintTimer.current = setTimeout(() => {
+      limitHintTimer.current = null;
+      setLimitHint(null);
+    }, 2000);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (limitHintTimer.current) clearTimeout(limitHintTimer.current);
+    };
+  }, []);
+
+  function step(direction: 1 | -1) {
+    const next = addPointStep(stepperSource, direction);
+    setAmountText(formatPoints(next));
+    if (Math.abs(next) >= MAX_AWARD_AMOUNT) {
+      showLimitHint('range');
+    } else {
+      clearLimitHint();
+    }
+  }
+
+  function onAmountChange(next: string) {
+    if (isAllowedAwardAmountInput(next)) {
+      setAmountText(next);
+      clearLimitHint();
+      return;
+    }
+    const reason = awardAmountInputRejection(next);
+    if (reason) showLimitHint(reason);
+  }
 
   async function submit() {
-    if (!canSubmit) return;
+    if (inFlight.current || !parsed.ok) return;
+    inFlight.current = true;
     setError(null);
     setSubmitting(true);
     try {
       const trimmed = comment.trim();
       const result = await awardStudentPoints(groupId, student.id, {
-        amount,
+        amount: parsed.value,
         ...(trimmed ? { comment: trimmed } : {}),
       });
       onAwarded(result);
     } catch (caught) {
       setError(awardPointsErrorMessage(caught));
       setSubmitting(false);
+    } finally {
+      inFlight.current = false;
     }
   }
 
@@ -66,16 +142,50 @@ export function AwardPointsDialog({
       <p className="award-points__student">Student: {student.login}</p>
       <hr className="award-points__rule" />
 
-      <fieldset className="award-points__amount">
-        <legend className="award-points__legend">Wybierz liczbę punktów</legend>
-        <p className="award-points__value" aria-live="polite">{`${formatPoints(amount)} pkt`}</p>
+      <div className="award-points__amount">
+        <label htmlFor="award-points-amount" className="award-points__legend">
+          Liczba punktów
+        </label>
+        <div
+          className={[
+            'award-points__value-row',
+            valueRowInvalid && 'award-points__value-row--error',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+        >
+          <div className="award-points__value-wrap">
+            <input
+              id="award-points-amount"
+              type="text"
+              className="award-points__value"
+              inputMode="decimal"
+              autoComplete="off"
+              autoFocus
+              spellCheck={false}
+              placeholder="0"
+              value={amountText}
+              aria-invalid={valueRowInvalid}
+              aria-describedby={
+                fieldMessage ? 'award-points-amount-message' : 'award-points-amount-hint'
+              }
+              onChange={(event) => onAmountChange(event.target.value)}
+              onBlur={() => {
+                if (parsed.ok) setAmountText(formatPoints(parsed.value));
+              }}
+            />
+            <span className="award-points__unit" aria-hidden="true">
+              pkt
+            </span>
+          </div>
+        </div>
         <div className="award-points__stepper">
           <button
             type="button"
             className="award-points__step"
             aria-label={`Zmniejsz o ${formatPoints(POINT_STEP)} pkt`}
-            disabled={amount <= -MAX_AWARD_AMOUNT}
-            onClick={() => setAmount((value) => addPointStep(value, -1))}
+            disabled={atMin}
+            onClick={() => step(-1)}
           >
             −
           </button>
@@ -83,32 +193,29 @@ export function AwardPointsDialog({
             type="button"
             className="award-points__step"
             aria-label={`Zwiększ o ${formatPoints(POINT_STEP)} pkt`}
-            disabled={amount >= MAX_AWARD_AMOUNT}
-            onClick={() => setAmount((value) => addPointStep(value, 1))}
+            disabled={atMax}
+            onClick={() => step(1)}
           >
             +
           </button>
         </div>
-        <p className="award-points__hint">Krok: {formatPoints(POINT_STEP)} pkt</p>
-        <div className="award-points__presets" role="group" aria-label="Gotowe wartości">
-          {POINT_PRESETS.map((preset) => {
-            const selected = amount === preset;
-            return (
-              <button
-                key={preset}
-                type="button"
-                className={['award-points__preset', selected && 'award-points__preset--selected']
-                  .filter(Boolean)
-                  .join(' ')}
-                aria-pressed={selected}
-                onClick={() => setAmount(clampAwardAmount(preset))}
-              >
-                {formatPoints(preset)}
-              </button>
-            );
-          })}
-        </div>
-      </fieldset>
+        <p id="award-points-amount-hint" className="award-points__hint">
+          Krok: {formatPoints(POINT_STEP)} pkt
+        </p>
+        <p
+          id="award-points-amount-message"
+          className={[
+            'award-points__field-error',
+            !fieldMessage && 'award-points__field-error--hidden',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+          aria-live="polite"
+          role={amountError && !limitHint ? 'alert' : undefined}
+        >
+          {fieldMessage ?? ' '}
+        </p>
+      </div>
 
       <div className="award-points__comment">
         <div className="award-points__comment-head">

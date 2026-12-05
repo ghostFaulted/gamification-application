@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { AwardPointsResponse } from '@gamification/shared';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { jsonResponse, mockApi } from '../test/api';
 import { polyfillDialog } from '../test/dialog';
@@ -27,6 +27,7 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 function renderDialog(
@@ -34,6 +35,7 @@ function renderDialog(
     onCancel?: () => void;
     onAwarded?: (result: AwardPointsResponse) => void;
     initialAmount?: number;
+    initialAmountText?: string;
   } = {},
 ) {
   const onCancel = handlers.onCancel ?? vi.fn();
@@ -45,60 +47,139 @@ function renderDialog(
       onCancel={onCancel}
       onAwarded={onAwarded}
       initialAmount={handlers.initialAmount}
+      initialAmountText={handlers.initialAmountText}
     />,
   );
   return { onCancel, onAwarded };
 }
 
-function valueText(): string {
-  const el = document.querySelector('.award-points__value');
-  const text = el?.textContent?.replace(/\s+/g, ' ').trim();
-  if (!text) throw new Error('missing amount');
-  return text;
+function amountInput(): HTMLInputElement {
+  return screen.getByLabelText('Liczba punktów') as HTMLInputElement;
+}
+
+function amountValue(): string {
+  return amountInput().value.replace(/\s+/g, ' ').trim();
+}
+
+function fieldMessage(): HTMLElement {
+  const el = document.getElementById('award-points-amount-message');
+  if (!el) throw new Error('missing field message');
+  return el;
+}
+
+function expectFieldMessage(text: string | null) {
+  const el = fieldMessage();
+  if (text) {
+    expect(el.textContent).toBe(text);
+    expect(el.classList.contains('award-points__field-error--hidden')).toBe(false);
+  } else {
+    expect(el.textContent?.replace(/\u00A0/g, '').trim()).toBe('');
+    expect(el.classList.contains('award-points__field-error--hidden')).toBe(true);
+  }
 }
 
 describe('AwardPointsDialog', () => {
-  it('steps the amount by 0,25 from 0, including below zero', async () => {
+  it('starts empty with submit disabled, then steps by 0,5 including below zero', async () => {
     renderDialog();
     expect(await screen.findByRole('dialog', { name: 'Przyznaj punkty' })).toBeTruthy();
     expect(screen.getByText('Student: s512345')).toBeTruthy();
-    expect(valueText()).toBe('0 pkt');
+    expect(amountValue()).toBe('');
     expect(screen.getByRole('button', { name: 'Przyznaj' })).toHaveProperty('disabled', true);
+    expect(screen.queryByRole('button', { name: '1,5' })).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Zwiększ o 0,25 pkt' }));
-    expect(valueText()).toBe('0,25 pkt');
-    fireEvent.click(screen.getByRole('button', { name: 'Zwiększ o 0,25 pkt' }));
-    expect(valueText()).toBe('0,5 pkt');
+    fireEvent.click(screen.getByRole('button', { name: 'Zwiększ o 0,5 pkt' }));
+    expect(amountValue()).toBe('0,5');
+    fireEvent.click(screen.getByRole('button', { name: 'Zwiększ o 0,5 pkt' }));
+    expect(amountValue()).toBe('1');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Zmniejsz o 0,25 pkt' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Zmniejsz o 0,25 pkt' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Zmniejsz o 0,25 pkt' }));
-    expect(valueText()).toBe('-0,25 pkt');
+    fireEvent.click(screen.getByRole('button', { name: 'Zmniejsz o 0,5 pkt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Zmniejsz o 0,5 pkt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Zmniejsz o 0,5 pkt' }));
+    expect(amountValue()).toBe('-0,5');
     expect(screen.getByRole('button', { name: 'Przyznaj' })).toHaveProperty('disabled', false);
   });
 
-  it('sets the amount from a preset and highlights the selected one', async () => {
+  it('accepts a typed amount with a comma or a dot and keeps a zero error', async () => {
     renderDialog();
     await screen.findByRole('dialog', { name: 'Przyznaj punkty' });
 
-    fireEvent.click(screen.getByRole('button', { name: '1,5' }));
-    expect(valueText()).toBe('1,5 pkt');
-    expect(screen.getByRole('button', { name: '1,5' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('button', { name: '2' }).getAttribute('aria-pressed')).toBe('false');
+    fireEvent.change(amountInput(), { target: { value: '1,5' } });
+    expect(screen.getByRole('button', { name: 'Przyznaj' })).toHaveProperty('disabled', false);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expectFieldMessage(null);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Zwiększ o 0,25 pkt' }));
-    expect(valueText()).toBe('1,75 pkt');
-    expect(screen.getByRole('button', { name: '1,5' }).getAttribute('aria-pressed')).toBe('false');
+    fireEvent.change(amountInput(), { target: { value: '1.25' } });
+    expect(screen.getByRole('button', { name: 'Przyznaj' })).toHaveProperty('disabled', false);
+
+    fireEvent.change(amountInput(), { target: { value: '1,' } });
+    expect(amountValue()).toBe('1,');
+    expect(screen.getByRole('button', { name: 'Przyznaj' })).toHaveProperty('disabled', true);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expectFieldMessage(null);
+
+    fireEvent.change(amountInput(), { target: { value: '0' } });
+    expect(screen.getByRole('button', { name: 'Przyznaj' })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('alert').textContent).toBe('Wartość nie może być zerowa.');
+    expectFieldMessage('Wartość nie może być zerowa.');
   });
 
-  it('submits the amount and comment, then reports the response', async () => {
+  it('ignores keystrokes and pastes that exceed the limits and shows a brief hint', async () => {
+    renderDialog();
+    await screen.findByRole('dialog', { name: 'Przyznaj punkty' });
+    vi.useFakeTimers();
+
+    fireEvent.change(amountInput(), { target: { value: '1,5' } });
+    fireEvent.change(amountInput(), { target: { value: '1,234' } });
+    expect(amountValue()).toBe('1,5');
+    expectFieldMessage('Maksymalnie dwa miejsca po przecinku.');
+    expect(document.querySelector('.award-points__value-row--error')).toBeTruthy();
+
+    fireEvent.change(amountInput(), { target: { value: '2' } });
+    expect(amountValue()).toBe('2');
+    expectFieldMessage(null);
+
+    fireEvent.change(amountInput(), { target: { value: '10000' } });
+    expect(amountValue()).toBe('2');
+    expectFieldMessage('Maksymalnie 9999,99 pkt.');
+
+    fireEvent.change(amountInput(), { target: { value: 'abc' } });
+    expect(amountValue()).toBe('2');
+    expectFieldMessage('Podaj prawidłową liczbę punktów.');
+
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expectFieldMessage(null);
+    expect(document.querySelector('.award-points__value-row--error')).toBeNull();
+
+    fireEvent.change(amountInput(), { target: { value: '9999,99' } });
+    expect(amountValue()).toBe('9999,99');
+    fireEvent.change(amountInput(), { target: { value: '9999,5' } });
+    expect(amountValue()).toBe('9999,5');
+    vi.useRealTimers();
+  });
+
+  it('shows the limit hint when + reaches the maximum', async () => {
+    renderDialog({ initialAmount: 9999.5 });
+    await screen.findByRole('dialog', { name: 'Przyznaj punkty' });
+    expect(amountValue()).toBe('9999,5');
+    fireEvent.click(screen.getByRole('button', { name: 'Zwiększ o 0,5 pkt' }));
+    expect(amountValue()).toBe('9999,99');
+    expectFieldMessage('Maksymalnie 9999,99 pkt.');
+    expect(screen.getByRole('button', { name: 'Zwiększ o 0,5 pkt' })).toHaveProperty(
+      'disabled',
+      true,
+    );
+  });
+
+  it('submits the typed amount and comment, then reports the response', async () => {
     const fetchMock = mockApi({
       [`POST ${POINTS_URL}`]: [() => jsonResponse(201, awarded)],
     });
     const { onAwarded } = renderDialog();
     await screen.findByRole('dialog', { name: 'Przyznaj punkty' });
 
-    fireEvent.click(screen.getByRole('button', { name: '1,5' }));
+    fireEvent.change(amountInput(), { target: { value: '1,5' } });
     fireEvent.change(screen.getByLabelText('Komentarz (opcjonalnie)'), {
       target: { value: 'Aktywność' },
     });
@@ -118,7 +199,7 @@ describe('AwardPointsDialog', () => {
     const { onAwarded } = renderDialog();
     await screen.findByRole('dialog', { name: 'Przyznaj punkty' });
 
-    fireEvent.click(screen.getByRole('button', { name: '1' }));
+    fireEvent.change(amountInput(), { target: { value: '1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Przyznaj' }));
 
     expect((await screen.findByRole('alert')).textContent).toBe(
@@ -138,27 +219,27 @@ describe('AwardPointsDialog', () => {
     expect(onAwarded).not.toHaveBeenCalled();
   });
 
-  it('disables + at the backend limit and − at the negative limit', async () => {
-    renderDialog({ initialAmount: 99_999_999.75 });
+  it('disables + at the limit and − at the negative limit', async () => {
+    renderDialog({ initialAmount: 9999.99 });
     await screen.findByRole('dialog', { name: 'Przyznaj punkty' });
-    expect(valueText()).toBe('99 999 999,75 pkt');
-    expect(screen.getByRole('button', { name: 'Zwiększ o 0,25 pkt' })).toHaveProperty(
+    expect(amountValue()).toBe('9999,99');
+    expect(screen.getByRole('button', { name: 'Zwiększ o 0,5 pkt' })).toHaveProperty(
       'disabled',
       true,
     );
-    expect(screen.getByRole('button', { name: 'Zmniejsz o 0,25 pkt' })).toHaveProperty(
+    expect(screen.getByRole('button', { name: 'Zmniejsz o 0,5 pkt' })).toHaveProperty(
       'disabled',
       false,
     );
     cleanup();
 
-    renderDialog({ initialAmount: -99_999_999.75 });
+    renderDialog({ initialAmount: -9999.99 });
     await screen.findByRole('dialog', { name: 'Przyznaj punkty' });
-    expect(screen.getByRole('button', { name: 'Zmniejsz o 0,25 pkt' })).toHaveProperty(
+    expect(screen.getByRole('button', { name: 'Zmniejsz o 0,5 pkt' })).toHaveProperty(
       'disabled',
       true,
     );
-    expect(screen.getByRole('button', { name: 'Zwiększ o 0,25 pkt' })).toHaveProperty(
+    expect(screen.getByRole('button', { name: 'Zwiększ o 0,5 pkt' })).toHaveProperty(
       'disabled',
       false,
     );
@@ -167,6 +248,119 @@ describe('AwardPointsDialog', () => {
   it('clamps a starting amount above the limit', async () => {
     renderDialog({ initialAmount: 500_000_000 });
     await screen.findByRole('dialog', { name: 'Przyznaj punkty' });
-    expect(valueText()).toBe('99 999 999,75 pkt');
+    expect(amountValue()).toBe('9999,99');
+  });
+
+  it('submits from the amount field when Enter is pressed and the value is valid', async () => {
+    const fetchMock = mockApi({
+      [`POST ${POINTS_URL}`]: [() => jsonResponse(201, awarded)],
+    });
+    const { onAwarded } = renderDialog();
+    await screen.findByRole('dialog', { name: 'Przyznaj punkty' });
+
+    fireEvent.change(amountInput(), { target: { value: '1,5' } });
+    fireEvent.keyDown(amountInput(), { key: 'Enter' });
+
+    await waitFor(() => expect(onAwarded).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ amount: 1.5 });
+  });
+
+  it('does not submit on Enter when the amount is empty or invalid', async () => {
+    const fetchMock = mockApi({});
+    renderDialog();
+    await screen.findByRole('dialog', { name: 'Przyznaj punkty' });
+
+    fireEvent.keyDown(amountInput(), { key: 'Enter' });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fireEvent.change(amountInput(), { target: { value: '0' } });
+    fireEvent.keyDown(amountInput(), { key: 'Enter' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps Enter in the comment textarea as a newline and does not submit', async () => {
+    const fetchMock = mockApi({
+      [`POST ${POINTS_URL}`]: [() => jsonResponse(201, awarded)],
+    });
+    const { onAwarded } = renderDialog();
+    await screen.findByRole('dialog', { name: 'Przyznaj punkty' });
+    const comment = screen.getByLabelText('Komentarz (opcjonalnie)');
+
+    fireEvent.change(amountInput(), { target: { value: '1,5' } });
+    expect(fireEvent.keyDown(comment, { key: 'Enter' })).toBe(true);
+    expect(fireEvent.keyDown(comment, { key: 'Enter', shiftKey: true })).toBe(true);
+    expect(fireEvent.keyDown(comment, { key: 'Enter', metaKey: true })).toBe(true);
+    expect(fireEvent.keyDown(comment, { key: 'Enter', ctrlKey: true })).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(onAwarded).not.toHaveBeenCalled();
+  });
+
+  it('prefills a valid draft as a normalized amount, and keeps partial or invalid text', async () => {
+    renderDialog({ initialAmountText: '1.5' });
+    await screen.findByRole('dialog', { name: 'Przyznaj punkty' });
+    expect(amountValue()).toBe('1,5');
+    expect(screen.getByRole('button', { name: 'Przyznaj' })).toHaveProperty('disabled', false);
+    cleanup();
+
+    renderDialog({ initialAmountText: '1,' });
+    await screen.findByRole('dialog', { name: 'Przyznaj punkty' });
+    expect(amountValue()).toBe('1,');
+    expect(screen.getByRole('button', { name: 'Przyznaj' })).toHaveProperty('disabled', true);
+    cleanup();
+
+    renderDialog({ initialAmountText: '-' });
+    await screen.findByRole('dialog', { name: 'Przyznaj punkty' });
+    expect(amountValue()).toBe('-');
+    expect(screen.getByRole('button', { name: 'Przyznaj' })).toHaveProperty('disabled', true);
+    cleanup();
+
+    renderDialog({ initialAmountText: '' });
+    await screen.findByRole('dialog', { name: 'Przyznaj punkty' });
+    expect(amountValue()).toBe('');
+    expect(screen.getByRole('button', { name: 'Przyznaj' })).toHaveProperty('disabled', true);
+  });
+
+  it('accepts a typed leading plus', async () => {
+    renderDialog();
+    await screen.findByRole('dialog', { name: 'Przyznaj punkty' });
+    fireEvent.change(amountInput(), { target: { value: '+' } });
+    expect(amountValue()).toBe('+');
+    expect(screen.getByRole('button', { name: 'Przyznaj' })).toHaveProperty('disabled', true);
+    fireEvent.change(amountInput(), { target: { value: '+5' } });
+    expect(amountValue()).toBe('+5');
+    fireEvent.change(amountInput(), { target: { value: '+1,5' } });
+    expect(amountValue()).toBe('+1,5');
+    expect(screen.getByRole('button', { name: 'Przyznaj' })).toHaveProperty('disabled', false);
+  });
+
+  it('sends only one request when Enter or confirm is repeated while saving', async () => {
+    let resolve: ((value: Response) => void) | undefined;
+    const fetchMock = mockApi({
+      [`POST ${POINTS_URL}`]: [
+        () =>
+          new Promise<Response>((res) => {
+            resolve = res;
+          }),
+      ],
+    });
+    const { onAwarded } = renderDialog();
+    await screen.findByRole('dialog', { name: 'Przyznaj punkty' });
+    fireEvent.change(amountInput(), { target: { value: '1' } });
+    const enter = { key: 'Enter', bubbles: true, cancelable: true };
+    act(() => {
+      const field = amountInput();
+      field.dispatchEvent(new KeyboardEvent('keydown', enter));
+      field.dispatchEvent(new KeyboardEvent('keydown', enter));
+      screen.getByRole('button', { name: 'Przyznaj' }).click();
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Zapisywanie…' })).toHaveProperty('disabled', true),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Zapisywanie…' }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    resolve?.(jsonResponse(201, awarded));
+    await waitFor(() => expect(onAwarded).toHaveBeenCalledTimes(1));
   });
 });

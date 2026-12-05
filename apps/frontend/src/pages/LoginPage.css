@@ -23,6 +23,21 @@
   margin-bottom: var(--space-6);
 }
 
+.login__brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  border-radius: var(--radius-md);
+}
+
+.login__brand:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
 .login__logo {
   width: 3.5rem;
   height: 3.5rem;

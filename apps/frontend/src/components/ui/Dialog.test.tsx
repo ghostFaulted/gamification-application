@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { polyfillDialog } from '../../test/dialog';
 import { Dialog } from './Dialog';
 
@@ -102,5 +102,112 @@ describe('Dialog', () => {
     } finally {
       HTMLDialogElement.prototype.close = original;
     }
+  });
+});
+
+function FieldsHost({
+  onConfirm,
+  confirmDisabled = false,
+}: {
+  onConfirm: () => void;
+  confirmDisabled?: boolean;
+}) {
+  return (
+    <Dialog
+      open
+      title="Przyznaj punkty"
+      confirmLabel="Przyznaj"
+      confirmDisabled={confirmDisabled}
+      onCancel={() => undefined}
+      onConfirm={onConfirm}
+    >
+      <input aria-label="Pole" />
+      <textarea aria-label="Notatka" />
+    </Dialog>
+  );
+}
+
+describe('Dialog Enter to confirm', () => {
+  it('confirms from an input and from the confirm button when valid', () => {
+    const onConfirm = vi.fn();
+    render(<FieldsHost onConfirm={onConfirm} />);
+    fireEvent.keyDown(screen.getByLabelText('Pole'), { key: 'Enter' });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Przyznaj' }), { key: 'Enter' });
+    expect(onConfirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not confirm from a textarea on Enter, including with modifiers', () => {
+    const onConfirm = vi.fn();
+    render(<FieldsHost onConfirm={onConfirm} />);
+    const note = screen.getByLabelText('Notatka');
+    expect(fireEvent.keyDown(note, { key: 'Enter' })).toBe(true);
+    expect(fireEvent.keyDown(note, { key: 'Enter', shiftKey: true })).toBe(true);
+    expect(fireEvent.keyDown(note, { key: 'Enter', metaKey: true })).toBe(true);
+    expect(fireEvent.keyDown(note, { key: 'Enter', ctrlKey: true })).toBe(true);
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('does not confirm while disabled, loading, or composing', () => {
+    const onConfirm = vi.fn();
+    render(<FieldsHost onConfirm={onConfirm} confirmDisabled />);
+    fireEvent.keyDown(screen.getByLabelText('Pole'), { key: 'Enter' });
+    expect(onConfirm).not.toHaveBeenCalled();
+    const note = screen.getByLabelText('Notatka');
+    expect(fireEvent.keyDown(note, { key: 'Enter' })).toBe(true);
+    expect(onConfirm).not.toHaveBeenCalled();
+    cleanup();
+
+    render(
+      <Dialog
+        open
+        title="Usuń grupę"
+        confirmLabel="Usuń"
+        confirmLoading
+        onCancel={() => undefined}
+        onConfirm={onConfirm}
+      >
+        <p>Treść</p>
+      </Dialog>,
+    );
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Usuń' }), { key: 'Enter' });
+    expect(onConfirm).not.toHaveBeenCalled();
+    cleanup();
+
+    render(<FieldsHost onConfirm={onConfirm} />);
+    fireEvent.keyDown(screen.getByLabelText('Pole'), { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(screen.getByLabelText('Pole'), { key: 'Enter', keyCode: 229 });
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('lets Enter on Anuluj cancel instead of confirming', () => {
+    const onConfirm = vi.fn();
+    const onCancel = vi.fn();
+    render(
+      <Dialog open title="Usuń grupę" confirmLabel="Usuń" onCancel={onCancel} onConfirm={onConfirm}>
+        <p>Treść</p>
+      </Dialog>,
+    );
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Anuluj' }), { key: 'Enter' });
+    expect(onConfirm).not.toHaveBeenCalled();
+    // jsdom does not synthesize a click from Enter; the handler must leave the button alone.
+    fireEvent.click(screen.getByRole('button', { name: 'Anuluj' }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('focuses the confirm button on a confirmation dialog', () => {
+    render(
+      <Dialog
+        open
+        title="Usuń grupę"
+        confirmLabel="Usuń"
+        onCancel={() => undefined}
+        onConfirm={() => undefined}
+      >
+        <p>Treść</p>
+      </Dialog>,
+    );
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Usuń' }));
   });
 });

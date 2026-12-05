@@ -46,11 +46,148 @@
 }
 
 .students-table__actions {
-  width: 9rem;
+  width: 1%;
   white-space: nowrap;
 }
 
 .students-table .students-table__award {
+  flex-shrink: 0;
   min-height: 0;
   padding: var(--space-1) var(--space-3);
+}
+
+.students-table__award-field {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.students-table__actions-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.students-table__award-input-row {
+  display: flex;
+  align-items: center;
+  min-height: 1.75rem;
+}
+
+.students-table__award-input-wrap {
+  position: relative;
+  display: block;
+}
+
+.students-table__award-input {
+  box-sizing: content-box;
+  display: block;
+  width: 9.5ch;
+  margin: 0;
+  /* 28px reserved on the right for the tick/spinner slot. */
+  padding: 0 1.75rem 2px 0;
+  border: 0;
+  border-bottom: 2px solid var(--color-border);
+  border-radius: 0;
+  appearance: none;
+  background: transparent;
+  color: var(--color-text);
+  font: var(--font-body-s);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  caret-color: var(--color-brand);
+}
+
+.students-table__award-input:focus {
+  outline: none;
+  border-bottom-color: var(--color-brand);
+}
+
+.students-table__award-field--invalid .students-table__award-input,
+.students-table__award-field--invalid .students-table__award-input:focus {
+  border-bottom-color: var(--color-danger);
+}
+
+.students-table__award-field--invalid .students-table__award-input:focus {
+  box-shadow: var(--focus-ring);
+}
+
+.students-table__award-input:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: not-allowed;
+}
+
+.students-table__award-input::placeholder {
+  color: var(--color-text-subtle);
+}
+
+.students-table__award-trailing {
+  /* Sit in the reserved 28px column, inset by the input's 2px padding + 2px
+     underline so the 18px glyph is centered on the 20px text line-box. */
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+}
+
+.students-table__confirm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.students-table__confirm:hover {
+  color: var(--color-brand);
+}
+
+.students-table__confirm:focus-visible {
+  outline: none;
+  border-radius: 2px;
+  box-shadow: var(--focus-ring);
+}
+
+.students-table__confirm-icon,
+.students-table__award-spinner {
+  width: 18px;
+  height: 18px;
+}
+
+.students-table__award-spinner {
+  animation: students-table-spin 0.7s linear infinite;
+}
+
+@keyframes students-table-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.students-table__award-message {
+  margin: 0;
+  min-height: 16px;
+  font: var(--font-caption);
+  color: var(--color-danger);
+  text-align: left;
+  visibility: visible;
+}
+
+.students-table__award-message--hidden {
+  visibility: hidden;
+}
+
+.students-table__row--awarded td {
+  background: var(--color-success-bg);
+  transition: background 0.25s ease;
 }
