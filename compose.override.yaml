@@ -2,6 +2,7 @@
 # Bind-mounts source so Vite and Nest pick up local edits (hot reload).
 # Named volumes hide the host's node_modules and keep the container's Linux deps.
 # Root /app/node_modules stays on the image layer (not overwritten by these mounts).
+# umask 0000 keeps generated dist files writable by the host user on Linux.
 # Startup always runs `pnpm install --frozen-lockfile` (fast no-op when up to date).
 # If a node_modules volume is broken, remove web and api first, then these three
 # volumes (never down -v):
@@ -26,6 +27,7 @@ services:
       - -c
       - |
         set -e
+        umask 0000
         echo 'Dev override: installing dependencies...'
         pnpm install --frozen-lockfile --ignore-scripts
         pnpm --filter @gamification/shared build
@@ -47,6 +49,7 @@ services:
       - -c
       - |
         set -e
+        umask 0000
         echo 'Dev override: installing dependencies...'
         pnpm install --frozen-lockfile --ignore-scripts
         pnpm --filter @gamification/shared build
