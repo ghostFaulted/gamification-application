@@ -6,6 +6,7 @@ import { AppModule } from '../src/app.module';
 import { AUTH_COOKIE_NAME, getJwtSecret } from '../src/auth/auth.constants';
 import { AuthModule } from '../src/auth/auth.module';
 import { JwtAuthGuard } from '../src/auth/jwt-auth.guard';
+import { LOGIN_WINDOW_MS, LoginRateLimiter } from '../src/auth/login-rate-limiter';
 import { RevokedTokensRepository } from '../src/auth/revoked-tokens.repository';
 import { TokenService } from '../src/auth/token.service';
 import type { User } from '../src/db/schema';
@@ -102,6 +103,7 @@ describe('POST /api/auth/login (e2e)', () => {
   let app: INestApplication;
   let ldap: FakeLdapService;
   let tokenService: TokenService;
+  let rateLimiter: LoginRateLimiter;
 
   beforeAll(async () => {
     ldap = new FakeLdapService();
@@ -123,9 +125,12 @@ describe('POST /api/auth/login (e2e)', () => {
     await app.init();
 
     tokenService = moduleRef.get(TokenService);
+    rateLimiter = moduleRef.get(LoginRateLimiter);
   });
 
   afterEach(() => {
+    jest.useRealTimers();
+    rateLimiter.clear();
     ldap.unavailable = false;
     ldap.calls.length = 0;
   });
@@ -290,5 +295,109 @@ describe('POST /api/auth/login (e2e)', () => {
       .get('/api/test-login/protected')
       .set('Cookie', firstCookie)
       .expect(200);
+  });
+
+  describe('rate limiting (SCRUM-63)', () => {
+    function failTimes(count: number, loginName = 'student1') {
+      return Promise.all(
+        Array.from({ length: count }, () => login({ login: loginName, password: 'wrong' })),
+      );
+    }
+
+    async function failSequentially(count: number, loginName = 'student1') {
+      for (let i = 0; i < count; i += 1) {
+        await login({ login: loginName, password: 'wrong' }).expect(401);
+      }
+    }
+
+    it('answers 401 for the first 5 failed attempts and 429 for the 6th', async () => {
+      await failSequentially(5);
+
+      const res = await login({ login: 'student1', password: 'wrong' }).expect(429);
+
+      expect(res.body.message).toBe('Too many login attempts, try again later');
+      expect(res.headers['retry-after']).toBe('60');
+      expect(res.headers['set-cookie']).toBeUndefined();
+    });
+
+    it('blocks the correct password too, without asking LDAP', async () => {
+      await failSequentially(5);
+      ldap.calls.length = 0;
+
+      const res = await login({ login: 'student1', password: VALID_PASSWORD }).expect(429);
+
+      expect(res.headers['set-cookie']).toBeUndefined();
+      expect(ldap.calls).toHaveLength(0);
+    });
+
+    it('rejects the correct password until the 60 s lockout ends', async () => {
+      jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval'] });
+      await failSequentially(5);
+
+      await login({ login: 'student1', password: VALID_PASSWORD }).expect(429);
+
+      jest.setSystemTime(Date.now() + LOGIN_WINDOW_MS - 1);
+      await login({ login: 'student1', password: VALID_PASSWORD }).expect(429);
+
+      jest.setSystemTime(Date.now() + 1);
+      await login({ login: 'student1', password: VALID_PASSWORD }).expect(200);
+    });
+
+    it('does not let another user or the same user after success be blocked by earlier attempts', async () => {
+      await failSequentially(5);
+
+      // Another login from the same IP is unaffected.
+      await login({ login: 'lecturer1', password: VALID_PASSWORD }).expect(200);
+      await failSequentially(4, 'lecturer1');
+    });
+
+    it('resets the counter after a successful sign-in', async () => {
+      await failSequentially(4);
+      await login({ login: 'student1', password: VALID_PASSWORD }).expect(200);
+
+      await failSequentially(5);
+      await login({ login: 'student1', password: 'wrong' }).expect(429);
+    });
+
+    it('counts a login with other letter case or spaces in the same bucket', async () => {
+      await failSequentially(5);
+
+      await login({ login: ' STUDENT1 ', password: VALID_PASSWORD }).expect(429);
+    });
+
+    it('counts unregistered LDAP accounts like wrong passwords', async () => {
+      for (let i = 0; i < 5; i += 1) {
+        await login({ login: 'ghost', password: VALID_PASSWORD }).expect(401);
+      }
+
+      await login({ login: 'ghost', password: VALID_PASSWORD }).expect(429);
+    });
+
+    it('does not count attempts that fail because LDAP is unavailable', async () => {
+      ldap.unavailable = true;
+      for (let i = 0; i < 7; i += 1) {
+        await login({ login: 'student1', password: VALID_PASSWORD }).expect(503);
+      }
+      ldap.unavailable = false;
+
+      await login({ login: 'student1', password: VALID_PASSWORD }).expect(200);
+    });
+
+    it('does not count malformed requests', async () => {
+      for (let i = 0; i < 7; i += 1) {
+        await login({ login: 'student1' }).expect(400);
+      }
+
+      await login({ login: 'student1', password: VALID_PASSWORD }).expect(200);
+    });
+
+    it('cannot be bypassed with parallel guesses', async () => {
+      const responses = await failTimes(10);
+
+      const statuses = responses.map((res) => res.status).sort();
+      expect(statuses.filter((status) => status === 401)).toHaveLength(5);
+      expect(statuses.filter((status) => status === 429)).toHaveLength(5);
+      expect(ldap.calls).toHaveLength(5);
+    });
   });
 });

@@ -4,6 +4,7 @@ import {
   Get,
   Header,
   HttpCode,
+  HttpException,
   HttpStatus,
   Post,
   Req,
@@ -19,8 +20,9 @@ import {
   getAuthCookieOptions,
   getClearAuthCookieOptions,
 } from './auth.constants';
-import { AuthService } from './auth.service';
+import { AuthService, type LoginResult } from './auth.service';
 import { JwtAuthGuard, type AuthenticatedRequest } from './jwt-auth.guard';
+import { LoginRateLimiter, loginRateLimitKey } from './login-rate-limiter';
 import { TokenService } from './token.service';
 
 function readAuthCookie(req: Request): string | undefined {
@@ -34,6 +36,7 @@ export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly tokenService: TokenService,
+    private readonly loginRateLimiter: LoginRateLimiter,
   ) {}
 
   @Post('login')
@@ -53,7 +56,7 @@ export class AuthController {
       throw new BadRequestException('login and password must be strings');
     }
 
-    const { token, user } = await this.authService.login(body.login, body.password);
+    const { token, user } = await this.loginWithRateLimit(body.login, body.password, req, res);
 
     const previousToken = readAuthCookie(req);
     if (previousToken) {
@@ -94,5 +97,40 @@ export class AuthController {
 
     res.clearCookie(AUTH_COOKIE_NAME, getClearAuthCookieOptions());
     return { ok: true };
+  }
+
+  /**
+   * Brute-force protection (SCRUM-63): after 5 failed attempts for the same login and IP,
+   * that pair is locked for 60 s. Further attempts get 429 with Retry-After, even with the
+   * right password, until the lockout ends. A successful sign-in clears only its own key.
+   */
+  private async loginWithRateLimit(
+    login: string,
+    password: string,
+    req: Request,
+    res: Response,
+  ): Promise<LoginResult> {
+    const key = loginRateLimitKey(login, req.ip);
+
+    const decision = this.loginRateLimiter.consume(key);
+    if (!decision.allowed) {
+      res.setHeader('Retry-After', String(decision.retryAfterSeconds));
+      throw new HttpException(
+        'Too many login attempts, try again later',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    try {
+      const result = await this.authService.login(login, password);
+      this.loginRateLimiter.reset(key);
+      return result;
+    } catch (error) {
+      // Only a rejected password counts; a LDAP outage or a bug says nothing about the guess.
+      if (!(error instanceof UnauthorizedException)) {
+        this.loginRateLimiter.release(key);
+      }
+      throw error;
+    }
   }
 }

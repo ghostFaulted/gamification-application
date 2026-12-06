@@ -38,6 +38,7 @@ export async function login({ login, password }: LoginCredentials): Promise<Auth
 function loginErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 401) return 'Nieprawidłowy login lub hasło.';
+    if (error.status === 429) return 'Zbyt wiele prób logowania, spróbuj za chwilę.';
     if (error.status === 503) return 'Serwer LDAP jest niedostępny. Spróbuj ponownie później.';
     if (error.status === 0) return error.message;
   }
