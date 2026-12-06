@@ -36,9 +36,11 @@ describe('LoginRateLimiter', () => {
     jest.useRealTimers();
   });
 
+  const allowed = { allowed: true, reservationId: expect.any(Number) };
+
   function fail(count: number, target = key): void {
     for (let i = 0; i < count; i += 1) {
-      expect(limiter.consume(target)).toEqual({ allowed: true });
+      expect(limiter.consume(target)).toEqual(allowed);
     }
   }
 
@@ -62,7 +64,7 @@ describe('LoginRateLimiter', () => {
     expect(limiter.consume(key)).toEqual({ allowed: false, retryAfterSeconds: 1 });
 
     jest.advanceTimersByTime(1);
-    expect(limiter.consume(key)).toEqual({ allowed: true });
+    expect(limiter.consume(key)).toEqual(allowed);
   });
 
   it('allows attempts again once the window has passed', () => {
@@ -71,7 +73,7 @@ describe('LoginRateLimiter', () => {
 
     jest.advanceTimersByTime(LOGIN_WINDOW_MS);
 
-    expect(limiter.consume(key)).toEqual({ allowed: true });
+    expect(limiter.consume(key)).toEqual(allowed);
   });
 
   it('keeps blocking while the window has not passed', () => {
@@ -89,7 +91,7 @@ describe('LoginRateLimiter', () => {
 
     jest.advanceTimersByTime(30_000);
 
-    expect(limiter.consume(key)).toEqual({ allowed: true });
+    expect(limiter.consume(key)).toEqual(allowed);
   });
 
   it('does not free a slot when a refused attempt happens after the oldest would have expired', () => {
@@ -105,8 +107,8 @@ describe('LoginRateLimiter', () => {
   it('counts every key separately', () => {
     fail(5);
 
-    expect(limiter.consume(loginRateLimitKey('student2', '10.0.0.1'))).toEqual({ allowed: true });
-    expect(limiter.consume(loginRateLimitKey('student1', '10.0.0.2'))).toEqual({ allowed: true });
+    expect(limiter.consume(loginRateLimitKey('student2', '10.0.0.1'))).toEqual(allowed);
+    expect(limiter.consume(loginRateLimitKey('student1', '10.0.0.2'))).toEqual(allowed);
   });
 
   it('clears the counter of a key after a successful sign-in', () => {
@@ -117,17 +119,50 @@ describe('LoginRateLimiter', () => {
     expect(limiter.consume(key).allowed).toBe(false);
   });
 
-  it('gives back the latest attempt when it proved nothing', () => {
-    fail(5);
-    limiter.release(key);
+  it('gives back only the reservation of the request that proved nothing', () => {
+    const reserved = Array.from({ length: 5 }, () => limiter.consume(key));
+    expect(reserved.every((decision) => decision.allowed)).toBe(true);
+    const last = reserved[4];
+    if (!last.allowed) throw new Error('expected a reservation');
 
-    expect(limiter.consume(key)).toEqual({ allowed: true });
+    limiter.release(key, last.reservationId);
+
+    expect(limiter.consume(key)).toEqual(allowed);
+    expect(limiter.consume(key).allowed).toBe(false);
+  });
+
+  it('releases only its own reservation and leaves later ones in place', () => {
+    const first = limiter.consume(key);
+    const second = limiter.consume(key);
+    if (!first.allowed || !second.allowed) throw new Error('expected reservations');
+
+    limiter.release(key, first.reservationId);
+
+    fail(4);
+    expect(limiter.consume(key).allowed).toBe(false);
+  });
+
+  it('leaves the state unchanged when release runs after reset or expiry', () => {
+    const beforeReset = limiter.consume(key);
+    if (!beforeReset.allowed) throw new Error('expected a reservation');
+    limiter.reset(key);
+    limiter.release(key, beforeReset.reservationId);
+    fail(5);
+    expect(limiter.consume(key).allowed).toBe(false);
+
+    limiter.reset(key);
+    const beforeExpiry = limiter.consume(key);
+    if (!beforeExpiry.allowed) throw new Error('expected a reservation');
+    jest.advanceTimersByTime(LOGIN_WINDOW_MS);
+    fail(1);
+    limiter.release(key, beforeExpiry.reservationId);
+    fail(4);
     expect(limiter.consume(key).allowed).toBe(false);
   });
 
   it('ignores release and reset for an unknown key', () => {
     expect(() => {
-      limiter.release('unknown|ip');
+      limiter.release('unknown|ip', 1);
       limiter.reset('unknown|ip');
     }).not.toThrow();
   });
@@ -140,7 +175,7 @@ describe('LoginRateLimiter', () => {
     limiter.consume(key);
 
     const internal = limiter as unknown as {
-      attempts: Map<string, number[]>;
+      attempts: Map<string, Array<{ id: number; at: number }>>;
       lockedUntil: Map<string, number>;
     };
     expect([...internal.attempts.keys()]).toEqual([key]);

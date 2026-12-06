@@ -5,8 +5,8 @@ export const LOGIN_MAX_ATTEMPTS = 5;
 /** How long the login + IP stays locked after the threshold is reached. */
 export const LOGIN_WINDOW_MS = 60_000;
 
-export type LoginAttemptDecision =
-  { allowed: true } | { allowed: false; retryAfterSeconds: number };
+export type LoginReservation = { allowed: true; reservationId: number };
+export type LoginAttemptDecision = LoginReservation | { allowed: false; retryAfterSeconds: number };
 
 /**
  * Bucket key of one sign-in target: the login as the app and LDAP see it (trimmed, lower case,
@@ -27,13 +27,17 @@ export function loginRateLimitKey(login: string, ip: string | undefined): string
  * which the architecture deliberately leaves out).
  *
  * An attempt is counted when it starts (`consume`) and forgiven when it succeeds (`reset`) or
- * ends without a verdict on the password (`release`, e.g. LDAP down). Counting up front means
- * parallel requests cannot all slip through before the first failure is recorded.
+ * ends without a verdict on the password (`release`, e.g. LDAP down). `release` takes the
+ * reservation id returned by `consume` and removes only that attempt, so a later in-flight
+ * request is not dropped by mistake. If `reset` or expiry already removed it, the state is
+ * left unchanged. Counting up front means parallel requests cannot all slip through before
+ * the first failure is recorded.
  */
 @Injectable()
 export class LoginRateLimiter {
-  private readonly attempts = new Map<string, number[]>();
+  private readonly attempts = new Map<string, Array<{ id: number; at: number }>>();
   private readonly lockedUntil = new Map<string, number>();
+  private nextReservationId = 1;
   private lastSweep = Date.now();
 
   consume(key: string): LoginAttemptDecision {
@@ -44,14 +48,16 @@ export class LoginRateLimiter {
     if (blocked) return blocked;
 
     const recent = this.recentAttempts(key, now);
-    recent.push(now);
+    const reservationId = this.nextReservationId;
+    this.nextReservationId += 1;
+    recent.push({ id: reservationId, at: now });
     this.attempts.set(key, recent);
 
     if (recent.length >= LOGIN_MAX_ATTEMPTS) {
       this.lockedUntil.set(key, now + LOGIN_WINDOW_MS);
     }
 
-    return { allowed: true };
+    return { allowed: true, reservationId };
   }
 
   /** Forgets the attempts and lock of this key: a successful sign-in clears its own counter. */
@@ -61,13 +67,16 @@ export class LoginRateLimiter {
   }
 
   /**
-   * Gives back the most recent attempt of this key, for requests that proved nothing.
-   * If that attempt had just started a lockout, the lock is lifted too.
+   * Gives back the reservation of this request, for attempts that proved nothing.
+   * If that attempt had just started a lockout and no other reservation still holds
+   * the threshold, the lock is lifted too. Unknown or already-cleared ids are ignored.
    */
-  release(key: string): void {
+  release(key: string, reservationId: number): void {
     const recent = this.attempts.get(key);
     if (!recent) return;
-    recent.pop();
+    const index = recent.findIndex((attempt) => attempt.id === reservationId);
+    if (index === -1) return;
+    recent.splice(index, 1);
     if (recent.length === 0) this.attempts.delete(key);
     if (recent.length < LOGIN_MAX_ATTEMPTS) this.lockedUntil.delete(key);
   }
@@ -90,8 +99,8 @@ export class LoginRateLimiter {
     return undefined;
   }
 
-  private recentAttempts(key: string, now: number): number[] {
-    return (this.attempts.get(key) ?? []).filter((at) => now - at < LOGIN_WINDOW_MS);
+  private recentAttempts(key: string, now: number): Array<{ id: number; at: number }> {
+    return (this.attempts.get(key) ?? []).filter((attempt) => now - attempt.at < LOGIN_WINDOW_MS);
   }
 
   /** Drops expired entries at most once per window so random logins cannot grow the maps. */
@@ -103,7 +112,7 @@ export class LoginRateLimiter {
     }
     for (const [key, times] of this.attempts) {
       if (this.lockedUntil.has(key)) continue;
-      if (times.every((at) => now - at >= LOGIN_WINDOW_MS)) this.attempts.delete(key);
+      if (times.every((attempt) => now - attempt.at >= LOGIN_WINDOW_MS)) this.attempts.delete(key);
     }
   }
 }

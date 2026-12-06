@@ -22,6 +22,7 @@ import {
 } from './auth.constants';
 import { AuthService, type LoginResult } from './auth.service';
 import { JwtAuthGuard, type AuthenticatedRequest } from './jwt-auth.guard';
+import { getClientIp } from './client-ip';
 import { LoginRateLimiter, loginRateLimitKey } from './login-rate-limiter';
 import { TokenService } from './token.service';
 
@@ -110,7 +111,7 @@ export class AuthController {
     req: Request,
     res: Response,
   ): Promise<LoginResult> {
-    const key = loginRateLimitKey(login, req.ip);
+    const key = loginRateLimitKey(login, await getClientIp(req));
 
     const decision = this.loginRateLimiter.consume(key);
     if (!decision.allowed) {
@@ -128,7 +129,7 @@ export class AuthController {
     } catch (error) {
       // Only a rejected password counts; a LDAP outage or a bug says nothing about the guess.
       if (!(error instanceof UnauthorizedException)) {
-        this.loginRateLimiter.release(key);
+        this.loginRateLimiter.release(key, decision.reservationId);
       }
       throw error;
     }

@@ -7,6 +7,7 @@ import { AUTH_COOKIE_NAME, getJwtSecret } from '../src/auth/auth.constants';
 import { AuthModule } from '../src/auth/auth.module';
 import { JwtAuthGuard } from '../src/auth/jwt-auth.guard';
 import { LOGIN_WINDOW_MS, LoginRateLimiter } from '../src/auth/login-rate-limiter';
+import { TRUST_PROXY_ENV } from '../src/auth/client-ip';
 import { RevokedTokensRepository } from '../src/auth/revoked-tokens.repository';
 import { TokenService } from '../src/auth/token.service';
 import type { User } from '../src/db/schema';
@@ -398,6 +399,60 @@ describe('POST /api/auth/login (e2e)', () => {
       expect(statuses.filter((status) => status === 401)).toHaveLength(5);
       expect(statuses.filter((status) => status === 429)).toHaveLength(5);
       expect(ldap.calls).toHaveLength(5);
+    });
+
+    it('ignores a spoofed X-Forwarded-For from a direct client', async () => {
+      const previousTrustProxy = process.env[TRUST_PROXY_ENV];
+      delete process.env[TRUST_PROXY_ENV];
+      try {
+        await failSequentially(5);
+
+        const res = await request(app.getHttpServer())
+          .post('/api/auth/login')
+          .set('X-Forwarded-For', '203.0.113.10')
+          .send({ login: 'student1', password: VALID_PASSWORD })
+          .expect(429);
+
+        expect(res.headers['set-cookie']).toBeUndefined();
+      } finally {
+        if (previousTrustProxy === undefined) {
+          delete process.env[TRUST_PROXY_ENV];
+        } else {
+          process.env[TRUST_PROXY_ENV] = previousTrustProxy;
+        }
+      }
+    });
+
+    describe('when the peer is a trusted proxy', () => {
+      const previousTrustProxy = process.env[TRUST_PROXY_ENV];
+
+      beforeAll(() => {
+        process.env[TRUST_PROXY_ENV] = 'loopback';
+      });
+
+      afterAll(() => {
+        if (previousTrustProxy === undefined) {
+          delete process.env[TRUST_PROXY_ENV];
+        } else {
+          process.env[TRUST_PROXY_ENV] = previousTrustProxy;
+        }
+      });
+
+      function loginAs(clientIp: string, password: string) {
+        return request(app.getHttpServer())
+          .post('/api/auth/login')
+          .set('X-Forwarded-For', clientIp)
+          .send({ login: 'student1', password });
+      }
+
+      it('rate-limits by the forwarded client address, not a spoofed left-hand entry', async () => {
+        for (let i = 0; i < 5; i += 1) {
+          await loginAs('198.51.100.1, 203.0.113.10', 'wrong').expect(401);
+        }
+
+        await loginAs('198.51.100.1, 203.0.113.10', VALID_PASSWORD).expect(429);
+        await loginAs('203.0.113.11', VALID_PASSWORD).expect(200);
+      });
     });
   });
 });
