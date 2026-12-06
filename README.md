@@ -62,11 +62,12 @@ Zatrzymanie: `Ctrl+C` albo `docker compose down`. Dane Postgresa i LDAP zostają
 
 `docker compose up` automatycznie wczytuje `compose.override.yaml`: frontend ma Vite HMR (http://localhost:5173), API działa w `nest --watch` (http://localhost:3000), a `packages/shared` jest przebudowywane przez `tsc --watch`. Przy starcie API nadal odpala migracje Drizzle, a seed tylko przy `NODE_ENV=development` i gdy `SEED_ON_START` nie jest ustawione na `false`. Seed jest bezpieczny do ponownego uruchomienia: istniejące konta i przedmioty są pomijane.
 
-Po zmianie zależności przebuduj obrazy: `docker compose up -d --build web api` (`pnpm-lock.yaml` jest kopiowany do obrazu przy budowaniu, nie montowany). Przy starcie kontenery zawsze uruchamiają `pnpm install --frozen-lockfile`, więc istniejące volume z `node_modules` są aktualizowane według bieżącego lockfile'a (aktualna instalacja to szybki no-op). Jeśli volume z `node_modules` jest uszkodzony, usuń najpierw kontenery `web` i `api`, potem te trzy volume (nigdy `down -v` — to skasowałoby dane Postgresa i LDAP):
+Po zmianie zależności przebuduj obrazy: `docker compose up -d --build web api` (`pnpm-lock.yaml` jest kopiowany do obrazu przy budowaniu, nie montowany). Przy starcie kontenery zawsze uruchamiają `pnpm install --frozen-lockfile`, więc istniejące volume z `node_modules` są aktualizowane według bieżącego lockfile'a (aktualna instalacja to szybki no-op). Jeśli volume z `node_modules` jest uszkodzony, usuń najpierw kontenery `web` i `api`, potem te cztery volume (nigdy `down -v` — to skasowałoby dane Postgresa i LDAP):
 
 ```bash
 docker compose rm -sf web api
-docker volume rm gamification_frontend_node_modules gamification_backend_node_modules gamification_shared_node_modules
+docker volume rm gamification_frontend_node_modules gamification_backend_node_modules \
+  gamification_web_shared_node_modules gamification_api_shared_node_modules
 docker compose up -d web api
 ```
 
