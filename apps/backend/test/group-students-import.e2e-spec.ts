@@ -110,6 +110,9 @@ class FakeGroupsRepository extends GroupsRepository {
   isStudentInGroup(): never {
     throw new Error('Not used in these tests');
   }
+  removeStudentFromGroup(): never {
+    throw new Error('Not used in these tests');
+  }
   insertPointTransaction(): never {
     throw new Error('Not used in these tests');
   }

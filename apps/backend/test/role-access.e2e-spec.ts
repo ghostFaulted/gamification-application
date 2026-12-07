@@ -332,6 +332,10 @@ class FakeGroupsRepository extends GroupsRepository {
     return this.members.get(groupId)?.has(studentId) ?? false;
   }
 
+  async removeStudentFromGroup(groupId: string, studentId: string): Promise<boolean> {
+    return this.members.get(groupId)?.delete(studentId) ?? false;
+  }
+
   async insertPointTransaction(data: InsertPointTransactionData): Promise<AwardPointsInsertResult> {
     return {
       transaction: {
@@ -493,6 +497,11 @@ const ROUTES: RouteCase[] = [
     expected: { ...STAFF_ONLY, lecturer: 201, admin: 201 },
   },
   {
+    route: 'DELETE /api/groups/:id/students/:studentId',
+    send: (r) => r.delete(`/api/groups/${GROUP_ID}/students/${MEMBER_STUDENT_ID}`),
+    expected: { ...STAFF_ONLY, lecturer: 204, admin: 204 },
+  },
+  {
     route: 'GET /api/student/points',
     send: (r) => r.get('/api/student/points'),
     expected: { anonymous: 401, student: 200, lecturer: 403, admin: 403 },
@@ -508,6 +517,7 @@ const OWNED_GROUP_ROUTES = [
   'GET /api/groups/:id/points',
   'POST /api/groups/:id/students/import',
   'POST /api/groups/:id/students/:studentId/points',
+  'DELETE /api/groups/:id/students/:studentId',
 ];
 
 interface ExpressLayer {

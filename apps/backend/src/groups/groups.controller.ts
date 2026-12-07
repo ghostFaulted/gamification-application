@@ -108,6 +108,19 @@ export class GroupsController {
     return this.groupsService.awardPoints(requireUser(req), groupId, studentId, input);
   }
 
+  @Delete(':id/students/:studentId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @UseGuards(GroupAccessGuard)
+  removeStudent(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') rawId: string,
+    @Param('studentId') rawStudentId: string,
+  ): Promise<void> {
+    const groupId = parseUuid(rawId, 'id');
+    const studentId = parseUuid(rawStudentId, 'studentId');
+    return this.groupsService.removeStudent(requireUser(req), groupId, studentId);
+  }
+
   @Post()
   @HttpCode(HttpStatus.CREATED)
   createGroup(@Req() req: AuthenticatedRequest): Promise<GroupDto> {
