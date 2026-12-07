@@ -7,6 +7,11 @@
   color: var(--color-text);
 }
 
+/* Keeps error and retry-loading from shrinking the dialog. */
+.points-history__body {
+  min-height: 6.5rem;
+}
+
 .ui-dialog__body .points-history__loading {
   display: flex;
   align-items: center;

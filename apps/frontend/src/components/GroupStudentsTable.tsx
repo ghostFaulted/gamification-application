@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from 'react';
 import type { AwardPointsResponse, GroupStudentDto } from '@gamification/shared';
 import { awardPointsErrorMessage, awardStudentPoints, studentPointsTotal } from '../api/groups';
 import { isComposingKey } from '../keyboard';
@@ -27,6 +34,7 @@ export function GroupStudentsTable({
   students,
   onAward,
   onShowHistory,
+  historyLoadingId,
   onAwarded,
   onAwardError,
   externalAward,
@@ -35,6 +43,8 @@ export function GroupStudentsTable({
   students: readonly GroupStudentDto[];
   onAward: (student: GroupStudentDto, amountText: string) => void;
   onShowHistory: (student: GroupStudentDto) => void;
+  /** Student id whose history is being fetched before the dialog opens. */
+  historyLoadingId?: string | null;
   onAwarded: (result: AwardPointsResponse) => void;
   onAwardError: (message: string) => void;
   /** Award from AwardPointsDialog; updates the placeholder and clears that row's draft. */
@@ -50,7 +60,11 @@ export function GroupStudentsTable({
     const id = pendingFocusId.current;
     if (!id) return;
     const el = document.getElementById(awardInputId(id));
-    if (el instanceof HTMLInputElement && !el.disabled) {
+    if (!(el instanceof HTMLInputElement)) {
+      pendingFocusId.current = null;
+      return;
+    }
+    if (!el.disabled) {
       el.focus();
       pendingFocusId.current = null;
     }
@@ -92,9 +106,20 @@ export function GroupStudentsTable({
     setDrafts((prev) => ({ ...prev, [studentId]: text }));
   }
 
+  function placeholderFor(studentId: string): string {
+    const lastAwarded = lastAwards[studentId];
+    return lastAwarded === undefined ? '+0' : formatAwardedPlaceholder(lastAwarded);
+  }
+
+  // All award inputs share the width of the longest value so the column stays aligned.
+  const awardChars = Math.max(
+    0,
+    ...students.map((student) => (drafts[student.id] || placeholderFor(student.id)).length),
+  );
+
   return (
     <div className="students-table__wrap">
-      <table className="students-table">
+      <table className="students-table" style={{ '--chars': awardChars } as CSSProperties}>
         <thead>
           <tr>
             <th scope="col" className="students-table__index">
@@ -111,8 +136,8 @@ export function GroupStudentsTable({
         </thead>
         <tbody>
           {students.map((student, index) => {
-            const nextStudent = students[index + 1];
-            const lastAwarded = lastAwards[student.id];
+            const nextStudent = students[(index + 1) % students.length] ?? student;
+            const historyBusy = historyLoadingId === student.id;
             return (
               <tr
                 key={student.id}
@@ -127,10 +152,16 @@ export function GroupStudentsTable({
                     type="button"
                     className="students-table__history"
                     aria-label={`Historia punktów studenta ${student.login}`}
+                    aria-busy={historyBusy || undefined}
+                    disabled={historyBusy}
                     onClick={() => onShowHistory(student)}
                   >
                     {formatPoints(studentPointsTotal(student))}
-                    <HistoryIcon className="students-table__history-icon" />
+                    {historyBusy ? (
+                      <SpinnerIcon className="students-table__history-spinner" />
+                    ) : (
+                      <HistoryIcon className="students-table__history-icon" />
+                    )}
                   </button>
                 </td>
                 <td className="students-table__actions">
@@ -139,9 +170,7 @@ export function GroupStudentsTable({
                     student={student}
                     nextStudentId={nextStudent?.id ?? student.id}
                     amountText={drafts[student.id] ?? ''}
-                    placeholder={
-                      lastAwarded === undefined ? '+0' : formatAwardedPlaceholder(lastAwarded)
-                    }
+                    placeholder={placeholderFor(student.id)}
                     onAmountTextChange={(text) => setDraft(student.id, text)}
                     onAwarded={(result) => {
                       rememberAward(result);
@@ -186,15 +215,21 @@ function InlineAwardField({
 }) {
   const [submitting, setSubmitting] = useState(false);
   const [limitHint, setLimitHint] = useState<string | null>(null);
+  const [showZeroError, setShowZeroError] = useState(false);
+  const [inputFocused, setInputFocused] = useState(false);
+  const [iconHovered, setIconHovered] = useState(false);
   const limitHintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlight = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const messageRef = useRef<HTMLParagraphElement>(null);
   const restoreFocus = useRef(false);
   const parsed = parseAwardAmountInput(amountText);
   const amountError = awardAmountFieldError(amountText);
-  const fieldMessage = limitHint ?? amountError;
+  const fieldMessage = limitHint ?? (showZeroError ? amountError : null);
   const invalid = Boolean(fieldMessage);
   const hasDraft = amountText !== '';
+  const popoverOpen = Boolean(fieldMessage) && (inputFocused || iconHovered);
 
   useEffect(() => {
     return () => {
@@ -207,6 +242,26 @@ function InlineAwardField({
     restoreFocus.current = false;
     inputRef.current?.focus();
   }, [submitting]);
+
+  useLayoutEffect(() => {
+    if (!popoverOpen) return;
+
+    function place() {
+      const message = messageRef.current;
+      const wrap = wrapRef.current;
+      if (!message || !wrap) return;
+      const rect = wrap.getBoundingClientRect();
+      message.style.top = `${rect.bottom + 4}px`;
+      message.style.left = `${rect.left}px`;
+    }
+    place();
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+    };
+  }, [popoverOpen, fieldMessage]);
 
   function clearLimitHint() {
     if (limitHintTimer.current) {
@@ -229,6 +284,7 @@ function InlineAwardField({
     if (isAllowedAwardAmountInput(next)) {
       onAmountTextChange(next);
       clearLimitHint();
+      if (showZeroError && !awardAmountFieldError(next)) setShowZeroError(false);
       return;
     }
     const reason = awardAmountInputRejection(next);
@@ -238,12 +294,16 @@ function InlineAwardField({
   function clearField() {
     onAmountTextChange('');
     clearLimitHint();
+    setShowZeroError(false);
   }
 
   async function submit() {
     if (inFlight.current) return;
     if (!parsed.ok) {
-      if (amountError) return;
+      if (amountError) {
+        setShowZeroError(true);
+        return;
+      }
       const reason = awardAmountInputRejection(amountText);
       if (reason) showLimitHint(reason);
       return;
@@ -293,12 +353,13 @@ function InlineAwardField({
     >
       <div className="students-table__actions-row">
         <div className="students-table__award-input-row">
-          <div className="students-table__award-input-wrap">
+          <div ref={wrapRef} className="students-table__award-input-wrap">
             <input
               ref={inputRef}
               id={awardInputId(student.id)}
               type="text"
               className="students-table__award-input"
+              size={1}
               inputMode="decimal"
               autoComplete="off"
               spellCheck={false}
@@ -311,10 +372,30 @@ function InlineAwardField({
               aria-describedby={fieldMessage ? messageId : undefined}
               onChange={(event) => onAmountChange(event.target.value)}
               onKeyDown={onKeyDown}
+              onFocus={() => setInputFocused(true)}
+              onBlur={() => {
+                setInputFocused(false);
+                if (awardAmountFieldError(amountText)) setShowZeroError(true);
+              }}
             />
-            <span className="students-table__award-trailing">
+            <span
+              className="students-table__award-trailing"
+              onMouseDown={(event) => {
+                event.preventDefault();
+                inputRef.current?.focus();
+              }}
+            >
               {submitting ? (
                 <SpinnerIcon className="students-table__award-spinner" />
+              ) : invalid ? (
+                <span
+                  className="students-table__award-error-icon"
+                  aria-hidden="true"
+                  onMouseEnter={() => setIconHovered(true)}
+                  onMouseLeave={() => setIconHovered(false)}
+                >
+                  !
+                </span>
               ) : hasDraft ? (
                 <button
                   type="button"
@@ -326,6 +407,22 @@ function InlineAwardField({
                 </button>
               ) : null}
             </span>
+            {fieldMessage && (
+              <p
+                ref={messageRef}
+                id={messageId}
+                className={[
+                  'students-table__award-message',
+                  popoverOpen && 'students-table__award-message--open',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+                role="alert"
+                aria-live="polite"
+              >
+                {fieldMessage}
+              </p>
+            )}
           </div>
         </div>
         <Button
@@ -341,18 +438,6 @@ function InlineAwardField({
           + Przyznaj
         </Button>
       </div>
-      <p
-        id={messageId}
-        className={[
-          'students-table__award-message',
-          !fieldMessage && 'students-table__award-message--hidden',
-        ]
-          .filter(Boolean)
-          .join(' ')}
-        aria-live="polite"
-      >
-        {fieldMessage ?? ''}
-      </p>
     </div>
   );
 }

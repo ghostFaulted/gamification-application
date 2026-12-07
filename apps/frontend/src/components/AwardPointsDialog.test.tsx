@@ -119,6 +119,16 @@ describe('AwardPointsDialog', () => {
 
     fireEvent.change(amountInput(), { target: { value: '0' } });
     expect(screen.getByRole('button', { name: 'Przyznaj' })).toHaveProperty('disabled', true);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expectFieldMessage(null);
+
+    fireEvent.change(amountInput(), { target: { value: '0,' } });
+    fireEvent.change(amountInput(), { target: { value: '0,5' } });
+    expect(screen.getByRole('button', { name: 'Przyznaj' })).toHaveProperty('disabled', false);
+    expectFieldMessage(null);
+
+    fireEvent.change(amountInput(), { target: { value: '0' } });
+    fireEvent.blur(amountInput());
     expect(screen.getByRole('alert').textContent).toBe('Wartość nie może być zerowa.');
     expectFieldMessage('Wartość nie może być zerowa.');
   });
@@ -362,5 +372,17 @@ describe('AwardPointsDialog', () => {
 
     resolve?.(jsonResponse(201, awarded));
     await waitFor(() => expect(onAwarded).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('AwardPointsDialog auto-size wrap', () => {
+  it('sizes the wrap to the typed amount or the placeholder', async () => {
+    renderDialog();
+    await screen.findByRole('dialog', { name: 'Przyznaj punkty' });
+    const wrap = amountInput().closest<HTMLElement>('.award-points__value-wrap');
+    expect(wrap?.style.getPropertyValue('--chars')).toBe('1');
+
+    fireEvent.change(amountInput(), { target: { value: '12,5' } });
+    expect(wrap?.style.getPropertyValue('--chars')).toBe('4');
   });
 });

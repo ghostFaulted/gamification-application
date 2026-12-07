@@ -1,12 +1,22 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import type { AwardPointsResponse, GroupDto, GroupStudentDto } from '@gamification/shared';
 import { Link, useNavigate } from 'react-router';
-import { fetchGroup, fetchGroupStudents, importGroupStudents } from '../api/groups';
+import {
+  fetchGroup,
+  fetchGroupPoints,
+  fetchGroupStudents,
+  importGroupStudents,
+  pointsHistoryErrorMessage,
+  studentPointsEntry,
+} from '../api/groups';
 import { AwardPointsDialog } from '../components/AwardPointsDialog';
 import { DeleteGroupDialog } from '../components/DeleteGroupDialog';
 import { ImportError, validateCsvFile } from '../api/users';
 import { GroupStudentsTable } from '../components/GroupStudentsTable';
-import { StudentPointsHistoryDialog } from '../components/StudentPointsHistoryDialog';
+import {
+  StudentPointsHistoryDialog,
+  type StudentPointsHistoryView,
+} from '../components/StudentPointsHistoryDialog';
 import { Alert, Button, ButtonLink } from '../components/ui';
 import { AlertCircleIcon, SpinnerIcon } from '../components/ui/icons';
 import { awardSuccessToast } from '../points';
@@ -50,11 +60,17 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
     student: GroupStudentDto;
     amountText: string;
   } | null>(null);
-  const [historyTarget, setHistoryTarget] = useState<GroupStudentDto | null>(null);
+  const [historyTarget, setHistoryTarget] = useState<{
+    student: GroupStudentDto;
+    view: StudentPointsHistoryView;
+  } | null>(null);
+  const [historyLoadingId, setHistoryLoadingId] = useState<string | null>(null);
   const [externalAward, setExternalAward] = useState<AwardPointsResponse | null>(null);
   const navigate = useNavigate();
   const fileInput = useRef<HTMLInputElement>(null);
   const refreshAbort = useRef<AbortController | null>(null);
+  const historyAbort = useRef<AbortController | null>(null);
+  const historyRequestId = useRef(0);
   // Same list path for lecturers and admins; ROLE_HOME.admin is a placeholder, not the list.
   const groupsPath = GROUPS_LIST_PATH;
 
@@ -73,6 +89,7 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
     return () => {
       controller.abort();
       refreshAbort.current?.abort();
+      historyAbort.current?.abort();
     };
   }, [groupId, attempt]);
 
@@ -151,6 +168,33 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
         ),
       };
     });
+  }
+
+  async function openHistory(student: GroupStudentDto) {
+    historyAbort.current?.abort();
+    const controller = new AbortController();
+    historyAbort.current = controller;
+    const requestId = ++historyRequestId.current;
+    setHistoryLoadingId(student.id);
+    try {
+      const entries = await fetchGroupPoints(groupId, controller.signal);
+      if (requestId !== historyRequestId.current) return;
+      setHistoryTarget({
+        student,
+        view: { status: 'ready', entry: studentPointsEntry(entries, student.id) },
+      });
+    } catch (error) {
+      if (controller.signal.aborted || requestId !== historyRequestId.current) return;
+      setHistoryTarget({
+        student,
+        view: { status: 'error', message: pointsHistoryErrorMessage(error) },
+      });
+    } finally {
+      if (requestId === historyRequestId.current) {
+        setHistoryLoadingId(null);
+        historyAbort.current = null;
+      }
+    }
   }
 
   function handleAwarded(result: AwardPointsResponse) {
@@ -268,7 +312,8 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
             groupId={state.group.id}
             students={state.students}
             onAward={(student, amountText) => setAwardTarget({ student, amountText })}
-            onShowHistory={setHistoryTarget}
+            onShowHistory={(student) => void openHistory(student)}
+            historyLoadingId={historyLoadingId}
             onAwarded={applyAwardResult}
             onAwardError={(message) => setToast({ type: 'error', message })}
             externalAward={externalAward}
@@ -301,7 +346,8 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
           {historyTarget && (
             <StudentPointsHistoryDialog
               groupId={state.group.id}
-              student={historyTarget}
+              student={historyTarget.student}
+              initialView={historyTarget.view}
               onClose={() => setHistoryTarget(null)}
             />
           )}
@@ -316,6 +362,7 @@ function GroupStudentsPanel({
   students,
   onAward,
   onShowHistory,
+  historyLoadingId,
   onAwarded,
   onAwardError,
   externalAward,
@@ -324,6 +371,7 @@ function GroupStudentsPanel({
   students: readonly GroupStudentDto[];
   onAward: (student: GroupStudentDto, amountText: string) => void;
   onShowHistory: (student: GroupStudentDto) => void;
+  historyLoadingId?: string | null;
   onAwarded: (result: AwardPointsResponse) => void;
   onAwardError: (message: string) => void;
   externalAward?: AwardPointsResponse | null;
@@ -347,6 +395,7 @@ function GroupStudentsPanel({
           students={students}
           onAward={onAward}
           onShowHistory={onShowHistory}
+          historyLoadingId={historyLoadingId}
           onAwarded={onAwarded}
           onAwardError={onAwardError}
           externalAward={externalAward}

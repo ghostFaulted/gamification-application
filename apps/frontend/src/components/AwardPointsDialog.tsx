@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { AwardPointsResponse, GroupStudentDto } from '@gamification/shared';
 import { awardPointsErrorMessage, awardStudentPoints } from '../api/groups';
 import {
@@ -53,16 +53,18 @@ export function AwardPointsDialog({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [limitHint, setLimitHint] = useState<string | null>(null);
+  const [showZeroError, setShowZeroError] = useState(false);
   const limitHintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlight = useRef(false);
   const parsed = parseAwardAmountInput(amountText);
   const amountError = awardAmountFieldError(amountText);
+  const visibleAmountError = showZeroError ? amountError : null;
   const canSubmit = parsed.ok && !submitting;
   const stepperSource = clampAwardAmount(awardAmountStepperBase(amountText));
   const atMin = stepperSource <= -MAX_AWARD_AMOUNT;
   const atMax = stepperSource >= MAX_AWARD_AMOUNT;
-  const valueRowInvalid = Boolean(amountError || limitHint);
-  const fieldMessage = limitHint ?? amountError;
+  const fieldMessage = limitHint ?? visibleAmountError;
+  const valueRowInvalid = Boolean(fieldMessage);
 
   function clearLimitHint() {
     if (limitHintTimer.current) {
@@ -101,6 +103,7 @@ export function AwardPointsDialog({
     if (isAllowedAwardAmountInput(next)) {
       setAmountText(next);
       clearLimitHint();
+      if (showZeroError && !awardAmountFieldError(next)) setShowZeroError(false);
       return;
     }
     const reason = awardAmountInputRejection(next);
@@ -108,7 +111,11 @@ export function AwardPointsDialog({
   }
 
   async function submit() {
-    if (inFlight.current || !parsed.ok) return;
+    if (inFlight.current) return;
+    if (!parsed.ok) {
+      if (amountError) setShowZeroError(true);
+      return;
+    }
     inFlight.current = true;
     setError(null);
     setSubmitting(true);
@@ -154,11 +161,15 @@ export function AwardPointsDialog({
             .filter(Boolean)
             .join(' ')}
         >
-          <div className="award-points__value-wrap">
+          <div
+            className="award-points__value-wrap"
+            style={{ '--chars': (amountText !== '' ? amountText : '0').length } as CSSProperties}
+          >
             <input
               id="award-points-amount"
               type="text"
               className="award-points__value"
+              size={1}
               inputMode="decimal"
               autoComplete="off"
               autoFocus
@@ -172,6 +183,10 @@ export function AwardPointsDialog({
               onChange={(event) => onAmountChange(event.target.value)}
               onBlur={() => {
                 if (parsed.ok) setAmountText(formatPoints(parsed.value));
+                else if (amountError) setShowZeroError(true);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && amountError) setShowZeroError(true);
               }}
             />
             <span className="award-points__unit" aria-hidden="true">
@@ -211,7 +226,7 @@ export function AwardPointsDialog({
             .filter(Boolean)
             .join(' ')}
           aria-live="polite"
-          role={amountError && !limitHint ? 'alert' : undefined}
+          role={visibleAmountError && !limitHint ? 'alert' : undefined}
         >
           {fieldMessage ?? ' '}
         </p>

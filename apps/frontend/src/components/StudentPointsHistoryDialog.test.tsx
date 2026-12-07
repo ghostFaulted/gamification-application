@@ -4,7 +4,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { jsonResponse, mockApi } from '../test/api';
 import { polyfillDialog } from '../test/dialog';
-import { StudentPointsHistoryDialog } from './StudentPointsHistoryDialog';
+import {
+  StudentPointsHistoryDialog,
+  type StudentPointsHistoryView,
+} from './StudentPointsHistoryDialog';
 
 const GROUP_ID = '6f1c2b8e-3d4a-4c5b-9e6f-7a8b9c0d1e2f';
 const POINTS_URL = `/api/groups/${GROUP_ID}/points`;
@@ -67,24 +70,34 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderDialog(onClose = vi.fn()) {
-  render(<StudentPointsHistoryDialog groupId={GROUP_ID} student={STUDENT} onClose={onClose} />);
+function renderDialog(initialView: StudentPointsHistoryView, onClose = vi.fn()) {
+  render(
+    <StudentPointsHistoryDialog
+      groupId={GROUP_ID}
+      student={STUDENT}
+      initialView={initialView}
+      onClose={onClose}
+    />,
+  );
   return onClose;
 }
 
+const readyView = (studentEntry: GroupStudentPointsDto | null): StudentPointsHistoryView => ({
+  status: 'ready',
+  entry: studentEntry,
+});
+
 describe('StudentPointsHistoryDialog', () => {
-  it('shows a loading state, then only this student’s transactions, newest first', async () => {
+  it('shows only this student’s transactions, newest first, without a loading state', () => {
     const fetchMock = mockApi({ [`GET ${POINTS_URL}`]: [() => jsonResponse(200, [other, entry])] });
-    renderDialog();
+    renderDialog(readyView(entry));
 
     expect(screen.getByRole('dialog', { name: 'Historia punktów' })).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toContain('Ładowanie historii');
-
-    const list = await screen.findByRole('list', { name: 'Historia punktów studenta s500001' });
-    expect(fetchMock).toHaveBeenCalledWith(POINTS_URL, expect.anything());
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.getByText('Student: s500001 · Suma: 4 pkt')).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
 
+    const list = screen.getByRole('list', { name: 'Historia punktów studenta s500001' });
     const items = within(list).getAllByRole('listitem');
     expect(items.map((item) => item.querySelector('.points-history__amount')?.textContent)).toEqual(
       ['-1,5', '+0,5', '+5'],
@@ -92,11 +105,10 @@ describe('StudentPointsHistoryDialog', () => {
     expect(screen.queryByText('Cudzy wpis')).toBeNull();
   });
 
-  it('shows date, author and comment of each transaction', async () => {
-    mockApi({ [`GET ${POINTS_URL}`]: [() => jsonResponse(200, [entry])] });
-    renderDialog();
+  it('shows date, author and comment of each transaction', () => {
+    renderDialog(readyView(entry));
 
-    const items = within(await screen.findByRole('list')).getAllByRole('listitem');
+    const items = within(screen.getByRole('list')).getAllByRole('listitem');
     expect(items[0].textContent).toMatch(/^-1,5\d{2}\.12\.2026.*Konto prowadzącego usunięte$/);
     expect(items[1].textContent).toMatch(/^\+0,525\.11\.2026.*Przyznał\(a\): lecturer1Korekta$/);
     expect(items[2].textContent).toContain('Aktywność na zajęciach');
@@ -107,7 +119,7 @@ describe('StudentPointsHistoryDialog', () => {
     expect(items[1].querySelector('.points-history__amount--negative')).toBeNull();
   });
 
-  it('keeps the API order for transactions with the same timestamp, newest last-awarded first', async () => {
+  it('keeps the API order for transactions with the same timestamp, newest last-awarded first', () => {
     const createdAt = '2026-12-01T12:00:00.000Z';
     const tied: GroupStudentPointsDto = {
       ...entry,
@@ -116,68 +128,65 @@ describe('StudentPointsHistoryDialog', () => {
         { ...entry.transactions[0], id: 'b', amount: 2, createdAt },
       ],
     };
-    mockApi({ [`GET ${POINTS_URL}`]: [() => jsonResponse(200, [tied])] });
-    renderDialog();
+    renderDialog(readyView(tied));
 
-    const items = within(await screen.findByRole('list')).getAllByRole('listitem');
+    const items = within(screen.getByRole('list')).getAllByRole('listitem');
     expect(items.map((item) => item.querySelector('.points-history__amount')?.textContent)).toEqual(
       ['+2', '+1'],
     );
   });
 
-  it('shows an empty state when the student has no transactions', async () => {
-    mockApi({
-      [`GET ${POINTS_URL}`]: [
-        () => jsonResponse(200, [{ ...entry, pointsTotal: 0, transactions: [] }]),
-      ],
-    });
-    renderDialog();
+  it('shows an empty state when the student has no transactions', () => {
+    renderDialog(readyView({ ...entry, pointsTotal: 0, transactions: [] }));
 
-    expect(await screen.findByText('Brak przyznanych punktów.')).toBeTruthy();
+    expect(screen.getByText('Brak przyznanych punktów.')).toBeTruthy();
     expect(screen.getByText('Student: s500001 · Suma: 0 pkt')).toBeTruthy();
     expect(screen.queryByRole('list')).toBeNull();
   });
 
-  it('shows an empty state when the student is missing from the response', async () => {
-    mockApi({ [`GET ${POINTS_URL}`]: [() => jsonResponse(200, [other])] });
-    renderDialog();
+  it('shows an empty state when the student is missing from the response', () => {
+    renderDialog(readyView(null));
 
-    expect(await screen.findByText('Brak przyznanych punktów.')).toBeTruthy();
+    expect(screen.getByText('Brak przyznanych punktów.')).toBeTruthy();
   });
 
-  it('shows an error and retries on demand', async () => {
+  it('opens on an error and retries on demand', async () => {
     const fetchMock = mockApi({
-      [`GET ${POINTS_URL}`]: [
-        () => jsonResponse(500, { message: 'Internal server error' }),
-        () => jsonResponse(200, [entry]),
-      ],
+      [`GET ${POINTS_URL}`]: [() => jsonResponse(200, [entry])],
     });
-    renderDialog();
+    renderDialog({
+      status: 'error',
+      message: 'Nie udało się wczytać historii punktów. Spróbuj ponownie.',
+    });
 
-    const alert = await screen.findByRole('alert');
+    const alert = screen.getByRole('alert');
     expect(alert.textContent).toBe('Nie udało się wczytać historii punktów. Spróbuj ponownie.');
     expect(screen.queryByRole('list')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Spróbuj ponownie' }));
-    expect(screen.getByRole('status')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('Ładowanie historii');
     expect(await screen.findByRole('list')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('maps 403 to a permission message', async () => {
+  it('maps a retried 403 to a permission message', async () => {
     mockApi({ [`GET ${POINTS_URL}`]: [() => jsonResponse(403, { message: 'Forbidden' })] });
-    renderDialog();
+    renderDialog({
+      status: 'error',
+      message: 'Nie udało się wczytać historii punktów. Spróbuj ponownie.',
+    });
 
-    expect((await screen.findByRole('alert')).textContent).toBe(
+    fireEvent.click(screen.getByRole('button', { name: 'Spróbuj ponownie' }));
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
       'Nie masz uprawnień do historii punktów w tej grupie.',
     );
   });
 
-  it('closes with the close button, Escape and the backdrop, with no cancel button', async () => {
-    mockApi({ [`GET ${POINTS_URL}`]: [() => jsonResponse(200, [entry])] });
-    const onClose = renderDialog();
-    await screen.findByRole('list');
+  it('closes with the close button, Escape and the backdrop, with no cancel button', () => {
+    const onClose = renderDialog(readyView(entry));
 
     expect(screen.queryByRole('button', { name: 'Anuluj' })).toBeNull();
     const dialog = screen.getByRole('dialog', { name: 'Historia punktów' });
@@ -193,8 +202,7 @@ describe('StudentPointsHistoryDialog', () => {
   });
 
   it('focuses the close button when it opens', async () => {
-    mockApi({ [`GET ${POINTS_URL}`]: [() => jsonResponse(200, [entry])] });
-    renderDialog();
+    renderDialog(readyView(entry));
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Zamknij' })),
     );

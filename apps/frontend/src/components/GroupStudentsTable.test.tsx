@@ -52,11 +52,13 @@ afterEach(() => {
 function Harness({
   onAward = vi.fn(),
   onShowHistory = vi.fn(),
+  historyLoadingId = null,
   onAwardError = vi.fn(),
   externalAward = null,
 }: {
   onAward?: (student: GroupStudentDto, amountText: string) => void;
   onShowHistory?: (student: GroupStudentDto) => void;
+  historyLoadingId?: string | null;
   onAwardError?: (message: string) => void;
   externalAward?: AwardPointsResponse | null;
 }) {
@@ -67,6 +69,7 @@ function Harness({
       students={students}
       onAward={onAward}
       onShowHistory={onShowHistory}
+      historyLoadingId={historyLoadingId}
       onAwarded={(result) =>
         setStudents((current) =>
           current.map((student) =>
@@ -147,7 +150,7 @@ describe('GroupStudentsTable inline award', () => {
     expect(inlineInput('s500002').getAttribute('placeholder')).toBe('+0');
   });
 
-  it('keeps focus in the last row field after a successful award', async () => {
+  it('wraps focus to the first row field after awarding in the last row', async () => {
     mockApi({
       [`POST ${POINTS_URL_2}`]: [() => jsonResponse(201, awardedLast)],
     });
@@ -158,7 +161,7 @@ describe('GroupStudentsTable inline award', () => {
 
     await waitFor(() => expect(inlineInput('s500002').value).toBe(''));
     expect(screen.getAllByRole('row')[2].textContent).toContain('5');
-    expect(document.activeElement).toBe(inlineInput('s500002'));
+    expect(document.activeElement).toBe(inlineInput('s500001'));
   });
 
   it('does nothing on Enter when the field is empty, and Esc clears a draft', () => {
@@ -173,24 +176,53 @@ describe('GroupStudentsTable inline award', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('shows an inline zero error and does not submit', () => {
+  it('shows a zero error only on submit or blur, not while typing 0,5', () => {
     const fetchMock = mockApi({});
     render(<Harness />);
     fireEvent.change(inlineInput(), { target: { value: '0' } });
+    expect(inlineInput().getAttribute('aria-invalid')).toBe('false');
+    expect(document.querySelector('.students-table__award-error-icon')).toBeNull();
+
+    fireEvent.change(inlineInput(), { target: { value: '0,' } });
+    fireEvent.change(inlineInput(), { target: { value: '0,5' } });
+    expect(inlineInput().getAttribute('aria-invalid')).toBe('false');
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    inlineInput().focus();
+    fireEvent.change(inlineInput(), { target: { value: '0' } });
     fireEvent.keyDown(inlineInput(), { key: 'Enter' });
     expect(messageFor().textContent).toBe('Wartość nie może być zerowa.');
-    expect(messageFor().classList.contains('students-table__award-message--hidden')).toBe(false);
+    expect(messageFor().classList.contains('students-table__award-message--open')).toBe(true);
+    expect(inlineInput().getAttribute('aria-invalid')).toBe('true');
+    expect(inlineInput().getAttribute('aria-describedby')).toBe(messageFor().id);
+    expect(document.querySelector('.students-table__award-error-icon')).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalled();
+
+    fireEvent.change(inlineInput(), { target: { value: '0,5' } });
+    expect(inlineInput().getAttribute('aria-invalid')).toBe('false');
+    expect(document.querySelector('.students-table__award-error-icon')).toBeNull();
+  });
+
+  it('shows the zero error on blur and keeps the message in the DOM after the field blurs', () => {
+    mockApi({});
+    render(<Harness />);
+    fireEvent.change(inlineInput(), { target: { value: '0' } });
+    fireEvent.blur(inlineInput());
+    expect(messageFor().textContent).toBe('Wartość nie może być zerowa.');
+    expect(document.querySelector('.students-table__award-error-icon')).toBeTruthy();
+    expect(messageFor().classList.contains('students-table__award-message--open')).toBe(false);
   });
 
   it('blocks over-limit input and shows a reserved hint', () => {
     const fetchMock = mockApi({});
     render(<Harness />);
+    inlineInput().focus();
     fireEvent.change(inlineInput(), { target: { value: '1,5' } });
     fireEvent.change(inlineInput(), { target: { value: '10000' } });
     expect(inlineInput().value).toBe('1,5');
     expect(messageFor().textContent).toBe('Maksymalnie 9999,99 pkt.');
-    expect(messageFor().classList.contains('students-table__award-message--hidden')).toBe(false);
+    expect(messageFor().classList.contains('students-table__award-message--open')).toBe(true);
+    expect(document.querySelector('.students-table__award-error-icon')).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -380,5 +412,39 @@ describe('GroupStudentsTable history entry point', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Historia punktów studenta s500002' }));
     expect(onShowHistory).toHaveBeenCalledTimes(1);
     expect(onShowHistory).toHaveBeenCalledWith(student2);
+  });
+
+  it('marks only the loading history button as busy and leaves the other row usable', () => {
+    mockApi({});
+    const onShowHistory = vi.fn();
+    render(<Harness onShowHistory={onShowHistory} historyLoadingId={student2.id} />);
+
+    const busy = screen.getByRole('button', { name: 'Historia punktów studenta s500002' });
+    const idle = screen.getByRole('button', { name: 'Historia punktów studenta s500001' });
+    expect(busy.getAttribute('aria-busy')).toBe('true');
+    expect(busy).toHaveProperty('disabled', true);
+    expect(busy.querySelector('.students-table__history-spinner')).toBeTruthy();
+    expect(idle.getAttribute('aria-busy')).toBeNull();
+    expect(idle).toHaveProperty('disabled', false);
+
+    fireEvent.click(busy);
+    fireEvent.click(idle);
+    expect(onShowHistory).toHaveBeenCalledTimes(1);
+    expect(onShowHistory).toHaveBeenCalledWith(student1);
+  });
+});
+
+describe('GroupStudentsTable award input size', () => {
+  it('sizes all award inputs to the longest typed amount or placeholder', () => {
+    mockApi({});
+    render(<Harness />);
+    const table = inlineInput().closest<HTMLElement>('.students-table');
+    expect(table?.style.getPropertyValue('--chars')).toBe('2');
+
+    fireEvent.change(inlineInput(), { target: { value: '12,5' } });
+    expect(table?.style.getPropertyValue('--chars')).toBe('4');
+
+    fireEvent.change(inlineInput(), { target: { value: '' } });
+    expect(table?.style.getPropertyValue('--chars')).toBe('2');
   });
 });

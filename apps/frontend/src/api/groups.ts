@@ -63,6 +63,14 @@ export function fetchGroupPoints(
   });
 }
 
+/** The history row for one student, or null when they have no transactions in the snapshot. */
+export function studentPointsEntry(
+  entries: readonly GroupStudentPointsDto[],
+  studentId: string,
+): GroupStudentPointsDto | null {
+  return entries.find((item) => item.studentId === studentId) ?? null;
+}
+
 /** Polish message for a failed history load (403/404/network, or a generic 5xx). */
 export function pointsHistoryErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
