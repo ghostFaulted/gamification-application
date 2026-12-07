@@ -5,10 +5,11 @@ import { UsersModule } from '../users/users.module';
 import { CoursesController } from './courses.controller';
 import { GroupsController } from './groups.controller';
 import { GroupsService } from './groups.service';
+import { StudentPointsController } from './student-points.controller';
 
 @Module({
   imports: [AuthModule, UsersModule],
-  controllers: [CoursesController, GroupsController],
+  controllers: [CoursesController, GroupsController, StudentPointsController],
   providers: [
     GroupsService,
     {

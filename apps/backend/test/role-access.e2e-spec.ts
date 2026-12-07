@@ -32,6 +32,7 @@ import {
   type UpdateGroupData,
   type User,
   type UserSummary,
+  type StudentPointsSnapshot,
 } from '../src/db';
 import { setupApp } from '../src/setup-app';
 
@@ -222,6 +223,26 @@ class FakeGroupsRepository extends GroupsRepository {
     const course: StoredCourse = { id: randomUUID(), ...data, createdAt: now, updatedAt: now };
     this.courses.set(course.id, course);
     return this.hydrateCourse(course);
+  }
+
+  async findStudentPointsSnapshot(studentId: string): Promise<StudentPointsSnapshot> {
+    const enrolled = [...this.groups.values()]
+      .filter((group) => this.members.get(group.id)?.has(studentId))
+      .map((group) => {
+        const hydrated = this.hydrate(group);
+        return {
+          groupId: hydrated.id,
+          groupName: hydrated.name,
+          courseId: hydrated.courseId,
+          courseName: hydrated.courseName,
+          courseCode: hydrated.courseCode,
+          semester: hydrated.semester,
+          lecturerLogin: hydrated.lecturerLogin,
+          assignedAt: group.createdAt,
+          pointsTotal: 0,
+        };
+      });
+    return { groups: enrolled, transactions: [] };
   }
 
   async updateCourse(id: string, data: UpdateCourseData): Promise<CourseRecord | null> {
@@ -470,6 +491,11 @@ const ROUTES: RouteCase[] = [
     send: (r) =>
       r.post(`/api/groups/${GROUP_ID}/students/${MEMBER_STUDENT_ID}/points`).send({ amount: 1 }),
     expected: { ...STAFF_ONLY, lecturer: 201, admin: 201 },
+  },
+  {
+    route: 'GET /api/student/points',
+    send: (r) => r.get('/api/student/points'),
+    expected: { anonymous: 401, student: 200, lecturer: 403, admin: 403 },
   },
 ];
 
