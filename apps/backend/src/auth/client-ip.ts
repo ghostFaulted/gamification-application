@@ -1,11 +1,11 @@
 import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
+import { BlockList, isIP, type IPVersion } from 'node:net';
 
 /** Comma-separated IPs, CIDRs, hostnames, or the token "loopback". Empty = trust no proxy. */
 export const TRUST_PROXY_ENV = 'TRUST_PROXY';
 
-const HOST_CACHE_MS = 30_000;
-const HOST_CACHE_FAILURE_MS = 5_000;
+export const HOST_CACHE_MS = 30_000;
+export const HOST_CACHE_FAILURE_MS = 5_000;
 
 const hostCache = new Map<string, { ips: Set<string>; expires: number }>();
 
@@ -97,18 +97,21 @@ export async function isTrustedProxyAddress(
       continue;
     }
     const resolved = await resolveHost(entry);
-    if ([...resolved].some((address) => normalizeIp(address) === ip)) return true;
+    if ([...resolved].some((address) => ipsEqual(address, ip))) return true;
   }
   return false;
 }
 
-async function resolveTrustProxyHost(host: string): Promise<ReadonlySet<string>> {
+export async function resolveTrustProxyHost(
+  host: string,
+  dnsLookup: typeof lookup = lookup,
+): Promise<ReadonlySet<string>> {
   const now = Date.now();
   const cached = hostCache.get(host);
   if (cached && cached.expires > now) return cached.ips;
 
   try {
-    const results = await lookup(host, { all: true });
+    const results = await dnsLookup(host, { all: true });
     const ips = new Set(
       results
         .map((result) => normalizeIp(result.address))
@@ -117,54 +120,61 @@ async function resolveTrustProxyHost(host: string): Promise<ReadonlySet<string>>
     hostCache.set(host, { ips, expires: now + HOST_CACHE_MS });
     return ips;
   } catch {
-    if (cached) return cached.ips;
+    if (cached) {
+      // Keep the last good (or last empty) answers, but cap how long we skip a retry.
+      cached.expires = now + HOST_CACHE_FAILURE_MS;
+      return cached.ips;
+    }
     hostCache.set(host, { ips: new Set(), expires: now + HOST_CACHE_FAILURE_MS });
     return new Set();
   }
 }
 
 function isLoopback(ip: string): boolean {
-  if (ip === '::1') return true;
-  const parts = ip.split('.');
-  return (
-    parts.length === 4 &&
-    parts[0] === '127' &&
-    parts.every((part) => {
-      const value = Number(part);
-      return Number.isInteger(value) && value >= 0 && value <= 255;
-    })
-  );
+  return ipsEqual(ip, '::1') || matchIpOrCidr(ip, '127.0.0.0/8');
+}
+
+/** True when two addresses name the same host, including equivalent IPv6 forms. */
+export function ipsEqual(left: string | undefined, right: string | undefined): boolean {
+  const a = normalizeIp(left);
+  const b = normalizeIp(right);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const family = ipFamily(a);
+  return family !== undefined && family === ipFamily(b) && blockListCheck(a, b, family);
 }
 
 function matchIpOrCidr(ip: string, spec: string): boolean {
   const slash = spec.indexOf('/');
-  if (slash === -1) return normalizeIp(spec) === ip;
+  if (slash === -1) return ipsEqual(ip, spec);
 
-  const base = spec.slice(0, slash);
+  const base = normalizeIp(spec.slice(0, slash));
   const bits = Number(spec.slice(slash + 1));
-  const ipInt = ipv4ToInt(ip);
-  const baseInt = ipv4ToInt(normalizeIp(base) ?? base);
-  if (
-    ipInt === undefined ||
-    baseInt === undefined ||
-    !Number.isInteger(bits) ||
-    bits < 0 ||
-    bits > 32
-  ) {
+  const family = base ? ipFamily(base) : undefined;
+  const maxBits = family === 'ipv6' ? 128 : family === 'ipv4' ? 32 : undefined;
+  if (!family || maxBits === undefined || !Number.isInteger(bits) || bits < 0 || bits > maxBits) {
     return false;
   }
-  const mask = bits === 0 ? 0 : (0xffff_ffff << (32 - bits)) >>> 0;
-  return (ipInt & mask) === (baseInt & mask);
+  if (ipFamily(ip) !== family) return false;
+
+  try {
+    const list = new BlockList();
+    list.addSubnet(base!, bits, family);
+    return list.check(ip, family);
+  } catch {
+    return false;
+  }
 }
 
-function ipv4ToInt(ip: string): number | undefined {
-  const parts = ip.split('.');
-  if (parts.length !== 4) return undefined;
-  let value = 0;
-  for (const part of parts) {
-    const octet = Number(part);
-    if (!Number.isInteger(octet) || octet < 0 || octet > 255) return undefined;
-    value = (value << 8) + octet;
-  }
-  return value >>> 0;
+function ipFamily(ip: string): IPVersion | undefined {
+  const version = isIP(ip);
+  if (version === 4) return 'ipv4';
+  if (version === 6) return 'ipv6';
+  return undefined;
+}
+
+function blockListCheck(listed: string, candidate: string, family: IPVersion): boolean {
+  const list = new BlockList();
+  list.addAddress(listed, family);
+  return list.check(candidate, family);
 }

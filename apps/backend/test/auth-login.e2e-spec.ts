@@ -450,7 +450,7 @@ describe('POST /api/auth/login (e2e)', () => {
           await loginAs('198.51.100.1, 203.0.113.10', 'wrong').expect(401);
         }
 
-        await loginAs('198.51.100.1, 203.0.113.10', VALID_PASSWORD).expect(429);
+        await loginAs('198.51.100.99, 203.0.113.10', VALID_PASSWORD).expect(429);
         await loginAs('203.0.113.11', VALID_PASSWORD).expect(200);
       });
     });

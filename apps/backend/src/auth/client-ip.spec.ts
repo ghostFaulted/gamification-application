@@ -1,9 +1,13 @@
 import {
+  HOST_CACHE_FAILURE_MS,
+  HOST_CACHE_MS,
   clearTrustProxyHostCache,
   forwardedClientIp,
   getClientIp,
+  ipsEqual,
   normalizeIp,
   parseTrustProxyEnv,
+  resolveTrustProxyHost,
 } from './client-ip';
 
 afterEach(() => {
@@ -97,11 +101,73 @@ describe('getClientIp', () => {
     ).resolves.toBe('10.0.1.8');
   });
 
+  it('treats equivalent IPv6 representations of a trusted proxy as the same address', async () => {
+    await expect(
+      getClientIp(req('0:0:0:0:0:0:0:1', '203.0.113.10'), { trustedProxies: ['::1'] }),
+    ).resolves.toBe('203.0.113.10');
+    await expect(
+      getClientIp(req('::1', '203.0.113.10'), { trustedProxies: ['0:0:0:0:0:0:0:1'] }),
+    ).resolves.toBe('203.0.113.10');
+    await expect(
+      getClientIp(req('0:0:0:0:0:0:0:1', '203.0.113.10'), { trustedProxies: ['loopback'] }),
+    ).resolves.toBe('203.0.113.10');
+  });
+
+  it('matches a trusted IPv6 CIDR and rejects addresses outside it', async () => {
+    await expect(
+      getClientIp(req('fd12:3456::1', '203.0.113.10'), { trustedProxies: ['fd00::/8'] }),
+    ).resolves.toBe('203.0.113.10');
+    await expect(
+      getClientIp(req('fe00::1', '203.0.113.10'), { trustedProxies: ['fd00::/8'] }),
+    ).resolves.toBe('fe00::1');
+  });
+
   it('resolves a trusted proxy hostname', async () => {
     const resolveHost = jest.fn(async () => new Set(['10.0.0.2']));
     await expect(
       getClientIp(req('10.0.0.2', '203.0.113.10'), { trustedProxies: ['web'], resolveHost }),
     ).resolves.toBe('203.0.113.10');
     expect(resolveHost).toHaveBeenCalledWith('web');
+  });
+});
+
+describe('ipsEqual', () => {
+  it('matches compressed and expanded IPv6 loopback', () => {
+    expect(ipsEqual('::1', '0:0:0:0:0:0:0:1')).toBe(true);
+    expect(ipsEqual('::1', '::2')).toBe(false);
+  });
+});
+
+describe('resolveTrustProxyHost cache', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('keeps cached IPs after a DNS failure and retries only after HOST_CACHE_FAILURE_MS', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval'] });
+    jest.setSystemTime(0);
+
+    const addresses = [{ address: '10.0.0.2', family: 4 as const }];
+    const dnsLookup = jest.fn();
+    dnsLookup.mockResolvedValueOnce(addresses);
+
+    await expect(resolveTrustProxyHost('web', dnsLookup)).resolves.toEqual(new Set(['10.0.0.2']));
+    expect(dnsLookup).toHaveBeenCalledTimes(1);
+
+    jest.setSystemTime(HOST_CACHE_MS);
+    dnsLookup.mockRejectedValueOnce(new Error('DNS down'));
+
+    await expect(resolveTrustProxyHost('web', dnsLookup)).resolves.toEqual(new Set(['10.0.0.2']));
+    expect(dnsLookup).toHaveBeenCalledTimes(2);
+
+    // Still inside the failure window: do not look up again.
+    jest.setSystemTime(HOST_CACHE_MS + HOST_CACHE_FAILURE_MS - 1);
+    await expect(resolveTrustProxyHost('web', dnsLookup)).resolves.toEqual(new Set(['10.0.0.2']));
+    expect(dnsLookup).toHaveBeenCalledTimes(2);
+
+    jest.setSystemTime(HOST_CACHE_MS + HOST_CACHE_FAILURE_MS);
+    dnsLookup.mockRejectedValueOnce(new Error('DNS still down'));
+    await expect(resolveTrustProxyHost('web', dnsLookup)).resolves.toEqual(new Set(['10.0.0.2']));
+    expect(dnsLookup).toHaveBeenCalledTimes(3);
   });
 });
