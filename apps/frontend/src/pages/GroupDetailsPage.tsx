@@ -198,11 +198,20 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
   }
 
   function handleAwarded(result: AwardPointsResponse) {
-    const login = awardTarget?.student.login ?? '';
+    const awardedStudent = awardTarget?.student;
+    const login = awardedStudent?.login ?? '';
     applyAwardResult(result);
     setExternalAward(result);
     setAwardTarget(null);
     setToast({ type: 'success', message: awardSuccessToast(result.amount, login) });
+
+    // A history fetch that finished (or is still in flight) for this student
+    // would otherwise open with pre-award totals after the form closes.
+    if (historyTarget?.student.id === result.studentId || historyLoadingId === result.studentId) {
+      setHistoryTarget(null);
+      const student = historyTarget?.student ?? awardedStudent;
+      if (student) void openHistory({ ...student, pointsTotal: result.pointsTotal });
+    }
   }
 
   return (
