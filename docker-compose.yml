@@ -28,6 +28,8 @@ services:
       LDAP_ADMIN_PASSWORD: ${LDAP_ADMIN_PASSWORD}
       LDAP_CONFIG_PASSWORD: ${LDAP_CONFIG_PASSWORD}
       LDAP_TLS: 'false'
+      # 0 hides per-connection logs (incl. healthchecks); 256 logs binds and searches.
+      LDAP_LOG_LEVEL: ${LDAP_LOG_LEVEL:-0}
     volumes:
       - ldap_data:/var/lib/ldap
       - ldap_config:/etc/ldap/slapd.d
@@ -35,11 +37,13 @@ services:
       test:
         [
           'CMD-SHELL',
-          'ldapsearch -x -H ldap://127.0.0.1:389 -b dc=labs,dc=wmi,dc=amu,dc=edu,dc=pl -D cn=admin,dc=labs,dc=wmi,dc=amu,dc=edu,dc=pl -w "$$LDAP_ADMIN_PASSWORD" >/dev/null',
+          'ldapsearch -x -H ldap://127.0.0.1:389 -b dc=labs,dc=wmi,dc=amu,dc=edu,dc=pl -s base -D cn=admin,dc=labs,dc=wmi,dc=amu,dc=edu,dc=pl -w "$$LDAP_ADMIN_PASSWORD" >/dev/null',
         ]
-      interval: 3s
+      interval: 30s
       timeout: 5s
-      retries: 20
+      retries: 3
+      start_period: 1m
+      start_interval: 2s
 
   api:
     build:

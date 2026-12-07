@@ -1,0 +1,89 @@
+# Dev override, auto-loaded by `docker compose up`.
+# Bind-mounts source so Vite and Nest pick up local edits (hot reload).
+# Named volumes hide the host's node_modules and keep the container's Linux deps.
+# Root /app/node_modules stays on the image layer (not overwritten by these mounts).
+# web and api each have their own packages/shared/node_modules volume so startup
+# installs cannot race on the same named volume.
+# Install runs as root; build/watch steps run as the bind mount's owner (su-exec),
+# so generated dist files stay writable by the host user without being world-writable.
+# Startup always runs `pnpm install --frozen-lockfile` (fast no-op when up to date).
+# web waits until api is healthy (install, shared/backend build, migrate, seed)
+# so the Vite proxy is not hit with 502s on first start, and both services do
+# not write packages/shared/dist at the same time.
+# If a node_modules volume is broken, remove web and api first, then these four
+# volumes (never down -v):
+#   docker compose rm -sf web api
+#   docker volume rm gamification_frontend_node_modules \
+#     gamification_backend_node_modules \
+#     gamification_web_shared_node_modules \
+#     gamification_api_shared_node_modules
+#   docker compose up -d web api
+# To run the stack without this file: docker compose -f docker-compose.yml up --build
+
+services:
+  web:
+    volumes:
+      - ./apps/frontend:/app/apps/frontend
+      - ./packages/shared:/app/packages/shared
+      - ./tsconfig.base.json:/app/tsconfig.base.json:ro
+      - frontend_node_modules:/app/apps/frontend/node_modules
+      - web_shared_node_modules:/app/packages/shared/node_modules
+    environment:
+      API_PROXY_TARGET: http://api:3000
+    depends_on:
+      api:
+        condition: service_healthy
+    command:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        echo 'Dev override: installing dependencies...'
+        pnpm install --frozen-lockfile --ignore-scripts
+        ids=$$(stat -c '%u:%g' apps/frontend)
+        chown -Rh "$$ids" apps/frontend/node_modules packages/shared/node_modules
+        run="su-exec $$ids env HOME=/tmp"
+        $$run pnpm --filter @gamification/shared build
+        $$run pnpm --filter @gamification/shared dev &
+        exec $$run pnpm --filter @gamification/frontend exec vite --host 0.0.0.0 --port 5173
+    init: true
+
+  api:
+    volumes:
+      - ./apps/backend:/app/apps/backend
+      - ./packages/shared:/app/packages/shared
+      - ./tsconfig.base.json:/app/tsconfig.base.json:ro
+      - backend_node_modules:/app/apps/backend/node_modules
+      - api_shared_node_modules:/app/packages/shared/node_modules
+    environment:
+      SEED_ON_START: ${SEED_ON_START:-true}
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3000/api/health >/dev/null']
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 5m
+    command:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        echo 'Dev override: installing dependencies...'
+        pnpm install --frozen-lockfile --ignore-scripts
+        ids=$$(stat -c '%u:%g' apps/backend)
+        chown -Rh "$$ids" apps/backend/node_modules packages/shared/node_modules
+        run="su-exec $$ids env HOME=/tmp"
+        $$run pnpm --filter @gamification/shared build
+        $$run pnpm --filter @gamification/backend db:migrate
+        $$run pnpm --filter @gamification/backend build
+        if [ "$${NODE_ENV}" = "development" ] && [ "$${SEED_ON_START:-true}" = "true" ]; then
+          $$run node apps/backend/dist/db/seed.js
+        fi
+        exec $$run pnpm --filter @gamification/backend dev
+    init: true
+
+volumes:
+  frontend_node_modules:
+  backend_node_modules:
+  web_shared_node_modules:
+  api_shared_node_modules:
