@@ -1,8 +1,9 @@
 import { Controller, Get, Req, UnauthorizedException } from '@nestjs/common';
+import type { StudentGroupPointsDto } from '@gamification/shared';
 import { Auth } from '../auth/auth.decorator';
 import type { AuthenticatedRequest } from '../auth/jwt-auth.guard';
 import type { AuthUserPayload } from '../auth/token.service';
-import { GroupsService, type StudentGroupPointsDto } from './groups.service';
+import { GroupsService } from './groups.service';
 
 function requireUser(req: AuthenticatedRequest): AuthUserPayload {
   if (!req.user) {

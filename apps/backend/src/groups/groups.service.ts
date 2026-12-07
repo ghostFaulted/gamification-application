@@ -14,6 +14,7 @@ import type {
   GroupStudentPointsDto,
   GroupStudentsImportReport,
   PointTransactionHistoryItem,
+  StudentGroupPointsDto,
 } from '@gamification/shared';
 import type { AuthUserPayload } from '../auth/token.service';
 import {
@@ -34,20 +35,6 @@ import type {
   ValidatedUpdateCourseInput,
   ValidatedUpdateGroupInput,
 } from './groups.validation';
-
-// TODO(SCRUM-116): replace with @gamification/shared import after the shared DTO PR is merged.
-export interface StudentGroupPointsDto {
-  groupId: string;
-  groupName: string;
-  courseId: string;
-  courseName: string;
-  courseCode: string | null;
-  semester: string | null;
-  lecturerLogin: string;
-  assignedAt: string;
-  pointsTotal: number;
-  transactions: PointTransactionHistoryItem[];
-}
 
 function toCourseDto(record: CourseRecord): CourseDto {
   return {

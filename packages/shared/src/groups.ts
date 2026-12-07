@@ -140,7 +140,7 @@ export interface AwardPointsResponse {
   pointsTotal: number;
 }
 
-/** One history row from GET /api/groups/:id/points (chronological). */
+/** One history row from GET /api/groups/:id/points and GET /api/student/points (chronological). */
 export interface PointTransactionHistoryItem {
   id: string;
   amount: number;
@@ -162,5 +162,22 @@ export interface GroupStudentPointsDto {
   /** SUM(amount) for this student in the group. */
   pointsTotal: number;
   /** Awards oldest first. */
+  transactions: PointTransactionHistoryItem[];
+}
+
+/**
+ * One enrolled group with total and transaction history for the signed-in student
+ * (GET /api/student/points).
+ */
+export interface StudentGroupPointsDto {
+  groupId: string;
+  groupName: string;
+  courseId: string;
+  courseName: string;
+  courseCode: string | null;
+  semester: string | null;
+  lecturerLogin: string;
+  assignedAt: string;
+  pointsTotal: number;
   transactions: PointTransactionHistoryItem[];
 }
