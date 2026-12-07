@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Role } from '@gamification/shared';
+import type { CourseSemester, DegreeLevel, Role, StudyForm } from '@gamification/shared';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from './client.js';
@@ -25,7 +25,9 @@ export {
   type ImportGroupStudentsResult,
 } from './group-students-import.js';
 
-export type CourseRecord = Course;
+export interface CourseRecord extends Course {
+  groupCount: number;
+}
 
 export interface GroupRecord {
   id: string;
@@ -55,8 +57,26 @@ export interface GroupCatalogRecord {
 export interface CreateCourseData {
   name: string;
   code: string | null;
+  academicYear: string;
+  semester: CourseSemester;
+  degreeLevel: DegreeLevel;
+  studyForm: StudyForm;
   description: string | null;
   createdBy: string | null;
+}
+
+export interface UpdateCourseData {
+  name?: string;
+  code?: string | null;
+  academicYear?: string;
+  semester?: CourseSemester;
+  degreeLevel?: DegreeLevel;
+  studyForm?: StudyForm;
+  description?: string | null;
+}
+
+export interface DeleteCourseOptions {
+  onlyIfEmpty?: boolean;
 }
 
 export interface CreateGroupData {
@@ -75,6 +95,10 @@ export interface UpdateGroupData {
 
 export interface FindGroupsFilter {
   lecturerId?: string;
+  courseId?: string;
+}
+
+export interface FindGroupCatalogFilter {
   courseId?: string;
 }
 
@@ -125,6 +149,34 @@ export interface GroupPointsSnapshot {
   transactions: GroupPointTransactionRecord[];
 }
 
+export interface StudentGroupBalanceRecord {
+  groupId: string;
+  groupName: string;
+  courseId: string;
+  courseName: string;
+  courseCode: string | null;
+  semester: string | null;
+  lecturerLogin: string;
+  assignedAt: Date;
+  pointsTotal: number;
+}
+
+export interface StudentPointTransactionRecord {
+  id: string;
+  groupId: string;
+  amount: number;
+  comment: string | null;
+  awardedBy: string | null;
+  awardedByLogin: string | null;
+  createdAt: Date;
+}
+
+/** Enrolled groups and their point transactions for one student under REPEATABLE READ. */
+export interface StudentPointsSnapshot {
+  groups: StudentGroupBalanceRecord[];
+  transactions: StudentPointTransactionRecord[];
+}
+
 export class GroupNotFoundError extends Error {
   constructor() {
     super('Group not found');
@@ -136,6 +188,13 @@ export class DuplicateCourseCodeError extends Error {
   constructor() {
     super('A course with this code already exists');
     this.name = 'DuplicateCourseCodeError';
+  }
+}
+
+export class CourseHasGroupsError extends Error {
+  constructor() {
+    super('Cannot delete a course that still has groups');
+    this.name = 'CourseHasGroupsError';
   }
 }
 
@@ -294,10 +353,13 @@ export async function findGroupStudents(
 }
 
 /**
- * Read-only catalog of all groups ordered by course name and group name.
+ * Read-only catalog of groups (optionally filtered by courseId) ordered by course and group name.
  * Intentionally omits group_students to avoid exposing membership or counts.
  */
-export async function findGroupCatalog(database: AppDatabase = db): Promise<GroupCatalogRecord[]> {
+export async function findGroupCatalog(
+  filter: FindGroupCatalogFilter = {},
+  database: AppDatabase = db,
+): Promise<GroupCatalogRecord[]> {
   return database
     .select({
       id: groups.id,
@@ -311,6 +373,7 @@ export async function findGroupCatalog(database: AppDatabase = db): Promise<Grou
     .from(groups)
     .innerJoin(courses, eq(groups.courseId, courses.id))
     .innerJoin(users, eq(groups.lecturerId, users.id))
+    .where(filter.courseId !== undefined ? eq(groups.courseId, filter.courseId) : undefined)
     .orderBy(asc(courses.name), asc(groups.name));
 }
 
@@ -416,18 +479,118 @@ export async function findGroupPointsSnapshot(
   });
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Groups the student is currently enrolled in (group_students), with course metadata,
+ * lecturer login and pointsTotal = SUM(amount) in each group.
+ */
+export async function findStudentGroupBalances(
+  studentId: string,
+  database: AppDatabase = db,
+): Promise<StudentGroupBalanceRecord[]> {
+  return database
+    .select({
+      groupId: groups.id,
+      groupName: groups.name,
+      courseId: courses.id,
+      courseName: courses.name,
+      courseCode: courses.code,
+      semester: groups.semester,
+      lecturerLogin: users.login,
+      assignedAt: groupStudents.assignedAt,
+      pointsTotal: sql<number>`coalesce(sum(${pointTransactions.amount}), 0)`.mapWith(Number),
+    })
+    .from(groupStudents)
+    .innerJoin(groups, eq(groupStudents.groupId, groups.id))
+    .innerJoin(courses, eq(groups.courseId, courses.id))
+    .innerJoin(users, eq(groups.lecturerId, users.id))
+    .leftJoin(
+      pointTransactions,
+      and(
+        eq(pointTransactions.groupId, groupStudents.groupId),
+        eq(pointTransactions.studentId, groupStudents.studentId),
+      ),
+    )
+    .where(eq(groupStudents.studentId, studentId))
+    .groupBy(groups.id, courses.id, users.id, groupStudents.assignedAt)
+    .orderBy(asc(courses.name), asc(groups.name));
+}
+
+/**
+ * Chronological point transactions for one student strictly across groups they are still
+ * enrolled in (INNER JOIN group_students prevents leaking unenrolled group history).
+ */
+export async function findStudentPointTransactions(
+  studentId: string,
+  database: AppDatabase = db,
+): Promise<StudentPointTransactionRecord[]> {
+  const awardedByUsers = alias(users, 'awarded_by_users');
+  const rows = await database
+    .select({
+      id: pointTransactions.id,
+      groupId: pointTransactions.groupId,
+      amount: pointTransactions.amount,
+      comment: pointTransactions.comment,
+      awardedBy: pointTransactions.awardedBy,
+      awardedByLogin: awardedByUsers.login,
+      createdAt: pointTransactions.createdAt,
+    })
+    .from(pointTransactions)
+    .innerJoin(
+      groupStudents,
+      and(
+        eq(groupStudents.groupId, pointTransactions.groupId),
+        eq(groupStudents.studentId, pointTransactions.studentId),
+      ),
+    )
+    .leftJoin(awardedByUsers, eq(pointTransactions.awardedBy, awardedByUsers.id))
+    .where(eq(pointTransactions.studentId, studentId))
+    .orderBy(asc(pointTransactions.createdAt), asc(pointTransactions.id));
+
+  return rows.map((row) => ({
+    ...row,
+    amount: Number(row.amount),
+  }));
+}
+
+/**
+ * Student group balances and transaction history under one REPEATABLE READ snapshot.
+ */
+export async function findStudentPointsSnapshot(
+  studentId: string,
+  database: AppDatabase = db,
+): Promise<StudentPointsSnapshot> {
+  if (!UUID_PATTERN.test(studentId)) {
+    return { groups: [], transactions: [] };
+  }
+  return database.transaction(async (tx) => {
+    await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`);
+    const snapshotDb = tx as unknown as AppDatabase;
+    const studentGroups = await findStudentGroupBalances(studentId, snapshotDb);
+    if (studentGroups.length === 0) {
+      return { groups: [], transactions: [] };
+    }
+    const transactions = await findStudentPointTransactions(studentId, snapshotDb);
+    return { groups: studentGroups, transactions };
+  });
+}
+
 export abstract class GroupsRepository {
   abstract findUserById(id: string): Promise<UserSummary | null>;
   abstract findCourses(): Promise<CourseRecord[]>;
   abstract findCourseById(id: string): Promise<CourseRecord | null>;
   abstract createCourse(data: CreateCourseData): Promise<CourseRecord>;
+  abstract updateCourse(id: string, data: UpdateCourseData): Promise<CourseRecord | null>;
+  abstract deleteCourse(id: string, options?: DeleteCourseOptions): Promise<boolean>;
   abstract findGroups(filter?: FindGroupsFilter): Promise<GroupRecord[]>;
   abstract findGroupById(id: string): Promise<GroupRecord | null>;
+  abstract findStudentPointsSnapshot(studentId: string): Promise<StudentPointsSnapshot>;
   abstract createGroup(data: CreateGroupData): Promise<GroupRecord>;
   abstract updateGroup(id: string, data: UpdateGroupData): Promise<GroupRecord | null>;
   abstract deleteGroup(id: string): Promise<boolean>;
   abstract findGroupStudents(groupId: string): Promise<GroupStudentRecord[]>;
-  abstract findGroupCatalog(): Promise<GroupCatalogRecord[]>;
+  abstract findGroupCatalog(filter?: FindGroupCatalogFilter): Promise<GroupCatalogRecord[]>;
   abstract isStudentInGroup(groupId: string, studentId: string): Promise<boolean>;
   abstract insertPointTransaction(
     data: InsertPointTransactionData,
@@ -453,11 +616,49 @@ export class DrizzleGroupsRepository extends GroupsRepository {
   }
 
   async findCourses(): Promise<CourseRecord[]> {
-    return db.select().from(courses).orderBy(asc(courses.name));
+    return db
+      .select({
+        id: courses.id,
+        name: courses.name,
+        code: courses.code,
+        academicYear: courses.academicYear,
+        semester: courses.semester,
+        degreeLevel: courses.degreeLevel,
+        studyForm: courses.studyForm,
+        description: courses.description,
+        createdBy: courses.createdBy,
+        groupCount: sql<number>`count(${groups.id})::int`,
+        createdAt: courses.createdAt,
+        updatedAt: courses.updatedAt,
+      })
+      .from(courses)
+      .leftJoin(groups, eq(courses.id, groups.courseId))
+      .groupBy(courses.id)
+      .orderBy(asc(courses.name), asc(courses.academicYear));
   }
 
   async findCourseById(id: string): Promise<CourseRecord | null> {
-    const [row] = await db.select().from(courses).where(eq(courses.id, id)).limit(1);
+    const [row] = await db
+      .select({
+        id: courses.id,
+        name: courses.name,
+        code: courses.code,
+        academicYear: courses.academicYear,
+        semester: courses.semester,
+        degreeLevel: courses.degreeLevel,
+        studyForm: courses.studyForm,
+        description: courses.description,
+        createdBy: courses.createdBy,
+        groupCount: sql<number>`count(${groups.id})::int`,
+        createdAt: courses.createdAt,
+        updatedAt: courses.updatedAt,
+      })
+      .from(courses)
+      .leftJoin(groups, eq(courses.id, groups.courseId))
+      .where(eq(courses.id, id))
+      .groupBy(courses.id)
+      .limit(1);
+
     return row ?? null;
   }
 
@@ -468,12 +669,16 @@ export class DrizzleGroupsRepository extends GroupsRepository {
         .values({
           name: data.name,
           code: data.code,
+          academicYear: data.academicYear,
+          semester: data.semester,
+          degreeLevel: data.degreeLevel,
+          studyForm: data.studyForm,
           description: data.description,
           createdBy: data.createdBy,
         })
         .returning();
 
-      return created;
+      return { ...created, groupCount: 0 };
     } catch (error) {
       const pgError = extractPgError(error);
       if (pgError.code === '23505' && pgError.constraint === 'courses_code_unique') {
@@ -481,6 +686,85 @@ export class DrizzleGroupsRepository extends GroupsRepository {
       }
       throw error;
     }
+  }
+
+  async updateCourse(id: string, data: UpdateCourseData): Promise<CourseRecord | null> {
+    const patch: Partial<typeof courses.$inferInsert> = {
+      updatedAt: new Date(),
+    };
+    if (data.name !== undefined) {
+      patch.name = data.name;
+    }
+    if (data.code !== undefined) {
+      patch.code = data.code;
+    }
+    if (data.academicYear !== undefined) {
+      patch.academicYear = data.academicYear;
+    }
+    if (data.semester !== undefined) {
+      patch.semester = data.semester;
+    }
+    if (data.degreeLevel !== undefined) {
+      patch.degreeLevel = data.degreeLevel;
+    }
+    if (data.studyForm !== undefined) {
+      patch.studyForm = data.studyForm;
+    }
+    if (data.description !== undefined) {
+      patch.description = data.description;
+    }
+
+    let updatedId: string | undefined;
+    try {
+      const [updated] = await db
+        .update(courses)
+        .set(patch)
+        .where(eq(courses.id, id))
+        .returning({ id: courses.id });
+      updatedId = updated?.id;
+    } catch (error) {
+      const pgError = extractPgError(error);
+      if (pgError.code === '23505' && pgError.constraint === 'courses_code_unique') {
+        throw new DuplicateCourseCodeError();
+      }
+      throw error;
+    }
+
+    if (!updatedId) {
+      return null;
+    }
+    return this.findCourseById(updatedId);
+  }
+
+  async deleteCourse(id: string, options: DeleteCourseOptions = {}): Promise<boolean> {
+    if (!options.onlyIfEmpty) {
+      const rows = await db.delete(courses).where(eq(courses.id, id)).returning({ id: courses.id });
+      return rows.length > 0;
+    }
+
+    return db.transaction(async (tx) => {
+      // Lock the course row so a concurrent group creation cannot slip in between check and delete.
+      const [locked] = await tx
+        .select({ id: courses.id })
+        .from(courses)
+        .where(eq(courses.id, id))
+        .for('update');
+      if (!locked) {
+        return false;
+      }
+
+      const [existingGroup] = await tx
+        .select({ id: groups.id })
+        .from(groups)
+        .where(eq(groups.courseId, id))
+        .limit(1);
+      if (existingGroup) {
+        throw new CourseHasGroupsError();
+      }
+
+      const rows = await tx.delete(courses).where(eq(courses.id, id)).returning({ id: courses.id });
+      return rows.length > 0;
+    });
   }
 
   async findGroups(filter: FindGroupsFilter = {}): Promise<GroupRecord[]> {
@@ -516,8 +800,8 @@ export class DrizzleGroupsRepository extends GroupsRepository {
       .orderBy(asc(courses.name), asc(groups.name));
   }
 
-  async findGroupCatalog(): Promise<GroupCatalogRecord[]> {
-    return findGroupCatalog();
+  async findGroupCatalog(filter: FindGroupCatalogFilter = {}): Promise<GroupCatalogRecord[]> {
+    return findGroupCatalog(filter);
   }
 
   async findGroupById(id: string): Promise<GroupRecord | null> {
@@ -642,5 +926,8 @@ export class DrizzleGroupsRepository extends GroupsRepository {
     logins: readonly string[],
   ): Promise<ImportGroupStudentsResult> {
     return importGroupStudents(groupId, logins);
+  }
+  async findStudentPointsSnapshot(studentId: string): Promise<StudentPointsSnapshot> {
+    return findStudentPointsSnapshot(studentId);
   }
 }

@@ -83,6 +83,12 @@ class FakeGroupsRepository extends GroupsRepository {
   createCourse(): never {
     throw new Error('Not used in these tests');
   }
+  updateCourse(): never {
+    throw new Error('Not used in these tests');
+  }
+  deleteCourse(): never {
+    throw new Error('Not used in these tests');
+  }
   findGroups(): never {
     throw new Error('Not used in these tests');
   }
@@ -111,6 +117,9 @@ class FakeGroupsRepository extends GroupsRepository {
     throw new Error('Not used in these tests');
   }
   findGroupPointsSnapshot(): never {
+    throw new Error('Not used in these tests');
+  }
+  findStudentPointsSnapshot(): never {
     throw new Error('Not used in these tests');
   }
 }

@@ -443,7 +443,7 @@ describe('GroupDetailsPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Przyznaj punkty studentowi s500001' }));
     expect(await screen.findByRole('dialog', { name: 'Przyznaj punkty' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '1,5' }));
+    fireEvent.change(screen.getByLabelText('Liczba punktów'), { target: { value: '1,5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Przyznaj' }));
 
     expect(await screen.findByText('Przyznano 1,5 pkt studentowi s500001')).toBeTruthy();
@@ -453,6 +453,91 @@ describe('GroupDetailsPage', () => {
       '1s5000011,5+ Przyznaj',
       '2s5000020+ Przyznaj',
     ]);
+  });
+
+  it('awards points from the inline field and updates the row without opening the dialog', async () => {
+    const pointsUrl = `${STUDENTS_URL}/${student(1).id}/points`;
+    mockApi({
+      ...okGroup(),
+      [`POST ${pointsUrl}`]: [
+        () =>
+          jsonResponse(201, {
+            id: 'tx-inline',
+            studentId: student(1).id,
+            amount: 2,
+            comment: null,
+            awardedBy: group.lecturerId,
+            createdAt: '2026-12-01T01:00:00.000Z',
+            pointsTotal: 2,
+          }),
+      ],
+    });
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+
+    const field = screen.getByRole('textbox', { name: 'Punkty dla s500001' });
+    fireEvent.change(field, { target: { value: '2' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+
+    await waitFor(() => expect(field).toHaveProperty('value', ''));
+    expect(screen.queryByRole('dialog', { name: 'Przyznaj punkty' })).toBeNull();
+    expect(screen.getAllByRole('row').map((row) => row.textContent)).toEqual([
+      'Lp.LoginPunktyAkcje',
+      '1s5000012+ Przyznaj',
+      '2s5000020+ Przyznaj',
+    ]);
+    expect(document.activeElement).toBe(
+      screen.getByRole('textbox', { name: 'Punkty dla s500002' }),
+    );
+    expect(field.getAttribute('placeholder')).toBe('+2');
+    expect(
+      screen.getByRole('textbox', { name: 'Punkty dla s500002' }).getAttribute('placeholder'),
+    ).toBe('+0');
+  });
+
+  it('opens the dialog with the inline draft, keeps it on cancel, and clears it after a successful award', async () => {
+    const pointsUrl = `${STUDENTS_URL}/${student(1).id}/points`;
+    mockApi({
+      ...okGroup(),
+      [`POST ${pointsUrl}`]: [
+        () =>
+          jsonResponse(201, {
+            id: 'tx-dialog',
+            studentId: student(1).id,
+            amount: 2.5,
+            comment: null,
+            awardedBy: group.lecturerId,
+            createdAt: '2026-12-01T01:00:00.000Z',
+            pointsTotal: 2.5,
+          }),
+      ],
+    });
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+
+    const field = screen.getByRole('textbox', { name: 'Punkty dla s500001' });
+    fireEvent.change(field, { target: { value: '1,' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Przyznaj punkty studentowi s500001' }));
+    expect(await screen.findByRole('dialog', { name: 'Przyznaj punkty' })).toBeTruthy();
+    expect((screen.getByLabelText('Liczba punktów') as HTMLInputElement).value).toBe('1,');
+    fireEvent.click(screen.getByRole('button', { name: 'Anuluj' }));
+    expect(screen.queryByRole('dialog', { name: 'Przyznaj punkty' })).toBeNull();
+    expect(field).toHaveProperty('value', '1,');
+    expect(field.getAttribute('placeholder')).toBe('+0');
+
+    fireEvent.change(field, { target: { value: '2,5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Przyznaj punkty studentowi s500001' }));
+    expect(await screen.findByRole('dialog', { name: 'Przyznaj punkty' })).toBeTruthy();
+    expect((screen.getByLabelText('Liczba punktów') as HTMLInputElement).value).toBe('2,5');
+    fireEvent.click(screen.getByRole('button', { name: 'Przyznaj' }));
+
+    expect(await screen.findByText('Przyznano 2,5 pkt studentowi s500001')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(field).toHaveProperty('value', '');
+    expect(field.getAttribute('placeholder')).toBe('+2,5');
+    expect(
+      screen.getByRole('textbox', { name: 'Punkty dla s500002' }).getAttribute('placeholder'),
+    ).toBe('+0');
   });
 
   it('keeps the award modal open when the API returns an error', async () => {
@@ -465,7 +550,7 @@ describe('GroupDetailsPage', () => {
     await screen.findByRole('heading', { name: 'Lista studentów (2)' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Przyznaj punkty studentowi s500001' }));
-    fireEvent.click(await screen.findByRole('button', { name: '1' }));
+    fireEvent.change(await screen.findByLabelText('Liczba punktów'), { target: { value: '1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Przyznaj' }));
 
     expect((await screen.findByRole('alert')).textContent).toBe(

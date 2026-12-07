@@ -1,11 +1,25 @@
 import type { UsersImportRowError } from './users-import.js';
 
+export const COURSE_SEMESTERS = ['winter', 'summer'] as const;
+export type CourseSemester = (typeof COURSE_SEMESTERS)[number];
+
+export const DEGREE_LEVELS = ['bachelor', 'engineer', 'master', 'master_post_eng'] as const;
+export type DegreeLevel = (typeof DEGREE_LEVELS)[number];
+
+export const STUDY_FORMS = ['full_time', 'part_time'] as const;
+export type StudyForm = (typeof STUDY_FORMS)[number];
+
 export interface CourseDto {
   id: string;
   name: string;
   code: string | null;
+  academicYear: string;
+  semester: CourseSemester;
+  degreeLevel: DegreeLevel;
+  studyForm: StudyForm;
   description: string | null;
   createdBy: string | null;
+  groupCount: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -13,6 +27,20 @@ export interface CourseDto {
 export interface CreateCourseRequest {
   name: string;
   code?: string | null;
+  academicYear: string;
+  semester: CourseSemester;
+  degreeLevel: DegreeLevel;
+  studyForm: StudyForm;
+  description?: string | null;
+}
+
+export interface UpdateCourseRequest {
+  name?: string;
+  code?: string | null;
+  academicYear?: string;
+  semester?: CourseSemester;
+  degreeLevel?: DegreeLevel;
+  studyForm?: StudyForm;
   description?: string | null;
 }
 

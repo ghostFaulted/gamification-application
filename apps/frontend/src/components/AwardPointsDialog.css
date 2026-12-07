@@ -21,7 +21,6 @@
 .award-points__amount {
   margin: 0;
   padding: 0;
-  border: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -35,12 +34,61 @@
   color: var(--color-text);
 }
 
+.award-points__value-row {
+  display: flex;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  padding-inline: 2.5rem;
+}
+
+.award-points__value-wrap {
+  position: relative;
+  flex: 0 0 auto;
+}
+
 .award-points__value {
+  display: block;
+  box-sizing: border-box;
+  /* '-9999,99' is 7.41ch at this font; +1ch breathing room each side. */
+  width: 9.5ch;
   margin: 0;
-  font: 700 32px/40px var(--font-family);
+  padding: 0 0 var(--space-1);
+  border: 0;
+  appearance: none;
+  border-bottom: 2px solid var(--color-border);
+  border-radius: 0;
+  background: transparent;
   color: var(--color-text);
+  font: 700 clamp(2rem, 7vw, 3rem) / 1.1 var(--font-family);
   text-align: center;
   font-variant-numeric: tabular-nums;
+  caret-color: var(--color-brand);
+}
+
+.award-points__value:focus {
+  outline: none;
+  border-bottom-color: var(--color-brand);
+}
+
+.award-points__value-row--error .award-points__value,
+.award-points__value-row--error .award-points__value:focus {
+  border-bottom-color: var(--color-danger);
+}
+
+.award-points__value::placeholder {
+  color: var(--color-text-subtle);
+}
+
+.award-points__unit {
+  position: absolute;
+  left: 100%;
+  bottom: calc(var(--space-1) + 2px);
+  margin-left: var(--space-2);
+  font: 700 1.25rem / 1 var(--font-family);
+  color: var(--color-text-muted);
+  pointer-events: none;
+  white-space: nowrap;
 }
 
 .award-points__stepper {
@@ -82,40 +130,17 @@
   color: var(--color-text-muted);
 }
 
-.award-points__presets {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--space-2);
-  width: 100%;
+.award-points__field-error {
+  margin: 0;
+  min-height: 16px;
+  font: var(--font-caption);
+  color: var(--color-danger);
+  text-align: center;
+  visibility: visible;
 }
 
-.award-points__preset {
-  box-sizing: border-box;
-  min-height: 38px;
-  padding: 7px var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font: var(--font-label-s);
-  cursor: pointer;
-}
-
-.award-points__preset:hover {
-  border-color: var(--color-brand);
-  color: var(--color-brand);
-}
-
-.award-points__preset--selected,
-.award-points__preset--selected:hover {
-  border-color: var(--color-brand);
-  background: var(--color-brand);
-  color: var(--color-on-brand);
-}
-
-.award-points__preset:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
+.award-points__field-error--hidden {
+  visibility: hidden;
 }
 
 .award-points__comment {

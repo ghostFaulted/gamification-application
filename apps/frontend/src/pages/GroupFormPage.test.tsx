@@ -10,8 +10,13 @@ const COURSE_A: CourseDto = {
   id: '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
   name: 'Programowanie obiektowe',
   code: 'PO',
+  academicYear: '2026/27',
+  semester: 'winter',
+  degreeLevel: 'engineer',
+  studyForm: 'full_time',
   description: null,
   createdBy: '9e8d7c6b-5a4f-4e3d-2c1b-0a9f8e7d6c5b',
+  groupCount: 1,
   createdAt: '2026-11-18T10:00:00.000Z',
   updatedAt: '2026-11-18T10:00:00.000Z',
 };

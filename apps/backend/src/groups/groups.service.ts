@@ -13,9 +13,11 @@ import type {
   GroupStudentDto,
   GroupStudentPointsDto,
   GroupStudentsImportReport,
+  PointTransactionHistoryItem,
 } from '@gamification/shared';
 import type { AuthUserPayload } from '../auth/token.service';
 import {
+  CourseHasGroupsError,
   DuplicateCourseCodeError,
   DuplicateGroupNameError,
   GroupNotFoundError,
@@ -29,16 +31,36 @@ import type {
   ValidatedAwardPointsInput,
   ValidatedCreateCourseInput,
   ValidatedCreateGroupInput,
+  ValidatedUpdateCourseInput,
   ValidatedUpdateGroupInput,
 } from './groups.validation';
+
+// TODO(SCRUM-116): replace with @gamification/shared import after the shared DTO PR is merged.
+export interface StudentGroupPointsDto {
+  groupId: string;
+  groupName: string;
+  courseId: string;
+  courseName: string;
+  courseCode: string | null;
+  semester: string | null;
+  lecturerLogin: string;
+  assignedAt: string;
+  pointsTotal: number;
+  transactions: PointTransactionHistoryItem[];
+}
 
 function toCourseDto(record: CourseRecord): CourseDto {
   return {
     id: record.id,
     name: record.name,
     code: record.code,
+    academicYear: record.academicYear,
+    semester: record.semester,
+    degreeLevel: record.degreeLevel,
+    studyForm: record.studyForm,
     description: record.description,
     createdBy: record.createdBy,
+    groupCount: record.groupCount,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
   };
@@ -85,6 +107,14 @@ export class GroupsService {
     return records.map(toCourseDto);
   }
 
+  async getCourse(courseId: string): Promise<CourseDto> {
+    const course = await this.repository.findCourseById(courseId);
+    if (!course) {
+      throw new NotFoundException('Course not found');
+    }
+    return toCourseDto(course);
+  }
+
   async createCourse(
     actor: AuthUserPayload,
     input: ValidatedCreateCourseInput,
@@ -93,6 +123,10 @@ export class GroupsService {
       const created = await this.repository.createCourse({
         name: input.name,
         code: input.code,
+        academicYear: input.academicYear,
+        semester: input.semester,
+        degreeLevel: input.degreeLevel,
+        studyForm: input.studyForm,
         description: input.description,
         createdBy: actor.sub,
       });
@@ -105,8 +139,54 @@ export class GroupsService {
     }
   }
 
-  async listGroupCatalog(): Promise<GroupCatalogItemDto[]> {
-    const records = await this.repository.findGroupCatalog();
+  async updateCourse(courseId: string, input: ValidatedUpdateCourseInput): Promise<CourseDto> {
+    try {
+      const updated = await this.repository.updateCourse(courseId, input);
+      if (!updated) {
+        throw new NotFoundException('Course not found');
+      }
+      return toCourseDto(updated);
+    } catch (error) {
+      if (error instanceof DuplicateCourseCodeError) {
+        throw new ConflictException(error.message);
+      }
+      throw error;
+    }
+  }
+
+  async deleteCourse(actor: AuthUserPayload, courseId: string): Promise<void> {
+    const course = await this.repository.findCourseById(courseId);
+    if (!course) {
+      throw new NotFoundException('Course not found');
+    }
+
+    const isAdmin = actor.role === 'admin';
+    if (!isAdmin) {
+      if (course.createdBy !== actor.sub) {
+        throw new ForbiddenException('You can only delete courses you created');
+      }
+      if (course.groupCount > 0) {
+        throw new ConflictException('Cannot delete a course that still has groups');
+      }
+    }
+
+    try {
+      const deleted = await this.repository.deleteCourse(courseId, {
+        onlyIfEmpty: !isAdmin,
+      });
+      if (!deleted) {
+        throw new NotFoundException('Course not found');
+      }
+    } catch (error) {
+      if (error instanceof CourseHasGroupsError) {
+        throw new ConflictException(error.message);
+      }
+      throw error;
+    }
+  }
+
+  async listGroupCatalog(courseId?: string): Promise<GroupCatalogItemDto[]> {
+    const records = await this.repository.findGroupCatalog({ courseId });
     return records.map(toGroupCatalogItemDto);
   }
 
@@ -163,6 +243,39 @@ export class GroupsService {
       login: student.login,
       pointsTotal: student.pointsTotal,
       transactions: historyByStudent.get(student.id) ?? [],
+    }));
+  }
+
+  async listStudentPoints(actor: AuthUserPayload): Promise<StudentGroupPointsDto[]> {
+    const { groups: studentGroups, transactions } = await this.repository.findStudentPointsSnapshot(
+      actor.sub,
+    );
+
+    const historyByGroup = new Map<string, PointTransactionHistoryItem[]>();
+    for (const tx of transactions) {
+      const list = historyByGroup.get(tx.groupId) ?? [];
+      list.push({
+        id: tx.id,
+        amount: tx.amount,
+        comment: tx.comment,
+        awardedBy: tx.awardedBy,
+        awardedByLogin: tx.awardedByLogin,
+        createdAt: tx.createdAt.toISOString(),
+      });
+      historyByGroup.set(tx.groupId, list);
+    }
+
+    return studentGroups.map((group) => ({
+      groupId: group.groupId,
+      groupName: group.groupName,
+      courseId: group.courseId,
+      courseName: group.courseName,
+      courseCode: group.courseCode,
+      semester: group.semester,
+      lecturerLogin: group.lecturerLogin,
+      assignedAt: group.assignedAt.toISOString(),
+      pointsTotal: group.pointsTotal,
+      transactions: historyByGroup.get(group.groupId) ?? [],
     }));
   }
 

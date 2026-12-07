@@ -61,8 +61,9 @@ export class GroupsController {
   // Must stay above @Get(':id') so "catalog" is not matched as a group UUID.
   @Get('catalog')
   @Auth('student', 'lecturer', 'admin')
-  listGroupCatalog(): Promise<GroupCatalogItemDto[]> {
-    return this.groupsService.listGroupCatalog();
+  listGroupCatalog(@Query('courseId') rawCourseId?: unknown): Promise<GroupCatalogItemDto[]> {
+    const courseId = rawCourseId === undefined ? undefined : parseUuid(rawCourseId, 'courseId');
+    return this.groupsService.listGroupCatalog(courseId);
   }
 
   @Get(':id')

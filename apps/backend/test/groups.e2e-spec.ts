@@ -9,6 +9,7 @@ import { AUTH_COOKIE_NAME, getJwtSecret } from '../src/auth/auth.constants';
 import { RevokedTokensRepository } from '../src/auth/revoked-tokens.repository';
 import { TokenService } from '../src/auth/token.service';
 import {
+  CourseHasGroupsError,
   DuplicateCourseCodeError,
   DuplicateGroupNameError,
   GroupNotFoundError,
@@ -16,7 +17,9 @@ import {
   type CourseRecord,
   type CreateCourseData,
   type CreateGroupData,
+  type DeleteCourseOptions,
   type FindGroupsFilter,
+  type FindGroupCatalogFilter,
   type GroupCatalogRecord,
   type GroupRecord,
   type GroupStudentRecord,
@@ -27,7 +30,9 @@ import {
   type InsertPointTransactionData,
   type PointTransactionRecord,
   type UpdateGroupData,
+  type UpdateCourseData,
   type UserSummary,
+  type StudentPointsSnapshot,
   classifyImportedStudents,
   prepareImportLogins,
 } from '../src/db';
@@ -63,9 +68,30 @@ class NoRevokedTokensRepository extends RevokedTokensRepository {
 
 const SEED_USERS: readonly UserSummary[] = [LECTURER_1, LECTURER_2, ADMIN_1, STUDENT_1];
 
+function coursePayload(
+  overrides: Partial<{
+    name: string;
+    code: string | null;
+    academicYear: string;
+    semester: string;
+    degreeLevel: string;
+    studyForm: string;
+    description: string | null;
+  }> = {},
+) {
+  return {
+    name: 'Inżynieria oprogramowania',
+    academicYear: '2026/27',
+    semester: 'winter',
+    degreeLevel: 'engineer',
+    studyForm: 'full_time',
+    ...overrides,
+  };
+}
+
 class InMemoryGroupsRepository extends GroupsRepository {
   readonly users = new Map<string, UserSummary>(SEED_USERS.map((user) => [user.id, user]));
-  readonly courses = new Map<string, CourseRecord>();
+  readonly courses = new Map<string, Omit<CourseRecord, 'groupCount'>>();
   readonly groups = new Map<
     string,
     {
@@ -95,16 +121,26 @@ class InMemoryGroupsRepository extends GroupsRepository {
     }
   }
 
+  private hydrateCourse(course: Omit<CourseRecord, 'groupCount'>): CourseRecord {
+    const groupCount = Array.from(this.groups.values()).filter(
+      (g) => g.courseId === course.id,
+    ).length;
+    return { ...course, groupCount };
+  }
+
   async findUserById(id: string): Promise<UserSummary | null> {
     return this.users.get(id) ?? null;
   }
 
   async findCourses(): Promise<CourseRecord[]> {
-    return Array.from(this.courses.values()).sort((a, b) => a.name.localeCompare(b.name));
+    return Array.from(this.courses.values())
+      .map((course) => this.hydrateCourse(course))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.academicYear.localeCompare(b.academicYear));
   }
 
   async findCourseById(id: string): Promise<CourseRecord | null> {
-    return this.courses.get(id) ?? null;
+    const course = this.courses.get(id);
+    return course ? this.hydrateCourse(course) : null;
   }
 
   async createCourse(data: CreateCourseData): Promise<CourseRecord> {
@@ -117,21 +153,99 @@ class InMemoryGroupsRepository extends GroupsRepository {
       }
     }
     const now = new Date();
-    const record: CourseRecord = {
+    const record: Omit<CourseRecord, 'groupCount'> = {
       id: randomUUID(),
       name: data.name,
       code: data.code,
+      academicYear: data.academicYear,
+      semester: data.semester,
+      degreeLevel: data.degreeLevel,
+      studyForm: data.studyForm,
       description: data.description,
       createdBy: data.createdBy,
       createdAt: now,
       updatedAt: now,
     };
     this.courses.set(record.id, record);
-    return record;
+    return { ...record, groupCount: 0 };
   }
 
-  async findGroupCatalog(): Promise<GroupCatalogRecord[]> {
-    return this.findGroups().then((items) =>
+  async updateCourse(id: string, data: UpdateCourseData): Promise<CourseRecord | null> {
+    const existing = this.courses.get(id);
+    if (!existing) {
+      return null;
+    }
+    if (data.code !== undefined && data.code !== null) {
+      const normalized = data.code.toLowerCase();
+      for (const other of this.courses.values()) {
+        if (other.id !== id && other.code?.toLowerCase() === normalized) {
+          throw new DuplicateCourseCodeError();
+        }
+      }
+    }
+    Object.assign(existing, data, { updatedAt: new Date() });
+    return this.hydrateCourse(existing);
+  }
+
+  async deleteCourse(id: string, options: DeleteCourseOptions = {}): Promise<boolean> {
+    if (!this.courses.has(id)) {
+      return false;
+    }
+    const courseGroupIds = Array.from(this.groups.values())
+      .filter((g) => g.courseId === id)
+      .map((g) => g.id);
+    if (options.onlyIfEmpty && courseGroupIds.length > 0) {
+      throw new CourseHasGroupsError();
+    }
+    for (const groupId of courseGroupIds) {
+      await this.deleteGroup(groupId);
+    }
+    return this.courses.delete(id);
+  }
+
+  async findStudentPointsSnapshot(studentId: string): Promise<StudentPointsSnapshot> {
+    const enrolledGroups = Array.from(this.groups.values())
+      .filter((raw) => (this.students.get(raw.id) ?? []).some((s) => s.id === studentId))
+      .map((raw) => {
+        const hydrated = this.hydrateGroup(raw);
+        const member = (this.students.get(raw.id) ?? []).find((s) => s.id === studentId)!;
+        return {
+          groupId: hydrated.id,
+          groupName: hydrated.name,
+          courseId: hydrated.courseId,
+          courseName: hydrated.courseName,
+          courseCode: hydrated.courseCode,
+          semester: hydrated.semester,
+          lecturerLogin: hydrated.lecturerLogin,
+          assignedAt: member.assignedAt,
+          pointsTotal: this.sumPoints(raw.id, studentId),
+        };
+      })
+      .sort(
+        (a, b) =>
+          a.courseName.localeCompare(b.courseName) || a.groupName.localeCompare(b.groupName),
+      );
+
+    const enrolledGroupIds = new Set(enrolledGroups.map((g) => g.groupId));
+    const transactions = this.pointTransactions
+      .filter((row) => row.studentId === studentId && enrolledGroupIds.has(row.groupId))
+      .slice()
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
+      .map((row) => ({
+        id: row.id,
+        groupId: row.groupId,
+        amount: Number(row.amount),
+        comment: row.comment,
+        awardedBy: row.awardedBy,
+        awardedByLogin: row.awardedBy ? (this.users.get(row.awardedBy)?.login ?? null) : null,
+        createdAt: row.createdAt,
+      }));
+
+    return { groups: enrolledGroups, transactions };
+  }
+
+  async findGroupCatalog(filter: FindGroupCatalogFilter = {}): Promise<GroupCatalogRecord[]> {
+    return this.findGroups({ courseId: filter.courseId }).then((items) =>
       items.map(({ id, courseId, courseName, courseCode, name, semester, lecturerLogin }) => ({
         id,
         courseId,
@@ -213,6 +327,11 @@ class InMemoryGroupsRepository extends GroupsRepository {
   async deleteGroup(id: string): Promise<boolean> {
     const deleted = this.groups.delete(id);
     this.students.delete(id);
+    for (let i = this.pointTransactions.length - 1; i >= 0; i -= 1) {
+      if (this.pointTransactions[i].groupId === id) {
+        this.pointTransactions.splice(i, 1);
+      }
+    }
     return deleted;
   }
 
@@ -382,21 +501,35 @@ describe('Courses and Groups CRUD (e2e)', () => {
     await request(app.getHttpServer())
       .post('/api/courses')
       .set('Cookie', cookieFor(STUDENT_1))
-      .send({ name: 'IO' })
+      .send(coursePayload({ name: 'IO' }))
       .expect(403);
   });
 
-  it('creates and lists courses and rejects duplicate course codes (case-insensitive)', async () => {
+  it('creates and lists courses with syllabus fields and rejects duplicate course codes', async () => {
     const created = await request(app.getHttpServer())
       .post('/api/courses')
       .set('Cookie', cookieFor(LECTURER_1))
-      .send({ name: 'Inżynieria oprogramowania', code: '06INFS' })
+      .send(
+        coursePayload({
+          name: 'Inżynieria oprogramowania',
+          code: '06INFS',
+          academicYear: '2026/27',
+          semester: 'winter',
+          degreeLevel: 'engineer',
+          studyForm: 'full_time',
+        }),
+      )
       .expect(201);
 
     expect(created.body).toEqual(
       expect.objectContaining({
         name: 'Inżynieria oprogramowania',
         code: '06INFS',
+        academicYear: '2026/27',
+        semester: 'winter',
+        degreeLevel: 'engineer',
+        studyForm: 'full_time',
+        groupCount: 0,
         createdBy: LECTURER_1.id,
       }),
     );
@@ -404,7 +537,7 @@ describe('Courses and Groups CRUD (e2e)', () => {
     await request(app.getHttpServer())
       .post('/api/courses')
       .set('Cookie', cookieFor(LECTURER_1))
-      .send({ name: 'Inny przedmiot', code: '06infs' })
+      .send(coursePayload({ name: 'Inny przedmiot', code: '06infs' }))
       .expect(409);
 
     const list = await request(app.getHttpServer())
@@ -412,13 +545,14 @@ describe('Courses and Groups CRUD (e2e)', () => {
       .set('Cookie', cookieFor(LECTURER_2))
       .expect(200);
     expect(list.body).toHaveLength(1);
+    expect(list.body[0].groupCount).toBe(0);
   });
 
   it('supports full CRUD for lecturer own groups and isolates groups between lecturers', async () => {
     const courseRes = await request(app.getHttpServer())
       .post('/api/courses')
       .set('Cookie', cookieFor(LECTURER_1))
-      .send({ name: 'Inżynieria oprogramowania' })
+      .send(coursePayload({ name: 'Inżynieria oprogramowania' }))
       .expect(201);
     const courseId = courseRes.body.id as string;
 
@@ -509,7 +643,7 @@ describe('Courses and Groups CRUD (e2e)', () => {
     const courseRes = await request(app.getHttpServer())
       .post('/api/courses')
       .set('Cookie', cookieFor(ADMIN_1))
-      .send({ name: 'Algorytmy' })
+      .send(coursePayload({ name: 'Algorytmy' }))
       .expect(201);
     const courseId = courseRes.body.id as string;
 
@@ -557,12 +691,205 @@ describe('Courses and Groups CRUD (e2e)', () => {
       .expect(415);
   });
 
+  describe('SCRUM-108: Courses GET/PATCH/DELETE and catalog courseId filter', () => {
+    it('supports GET/PATCH /api/courses/:id for any lecturer and validates inputs', async () => {
+      const created = await request(app.getHttpServer())
+        .post('/api/courses')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send(coursePayload({ name: 'Bazy danych', code: 'BD' }))
+        .expect(201);
+      const courseId = created.body.id as string;
+
+      await request(app.getHttpServer())
+        .post('/api/courses')
+        .set('Cookie', cookieFor(LECTURER_2))
+        .send(coursePayload({ name: 'Sieci', code: 'SK' }))
+        .expect(201);
+
+      // Any lecturer can read and edit any course.
+      const got = await request(app.getHttpServer())
+        .get(`/api/courses/${courseId}`)
+        .set('Cookie', cookieFor(LECTURER_2))
+        .expect(200);
+      expect(got.body.name).toBe('Bazy danych');
+
+      const patched = await request(app.getHttpServer())
+        .patch(`/api/courses/${courseId}`)
+        .set('Cookie', cookieFor(LECTURER_2))
+        .send({
+          name: 'Bazy danych II',
+          academicYear: '2027/28',
+          semester: 'summer',
+          degreeLevel: 'master_post_eng',
+          studyForm: 'part_time',
+          code: null,
+        })
+        .expect(200);
+
+      expect(patched.body).toEqual(
+        expect.objectContaining({
+          id: courseId,
+          name: 'Bazy danych II',
+          code: null,
+          academicYear: '2027/28',
+          semester: 'summer',
+          degreeLevel: 'master_post_eng',
+          studyForm: 'part_time',
+        }),
+      );
+
+      // Re-assigning an existing code from another course -> 409.
+      await request(app.getHttpServer())
+        .patch(`/api/courses/${courseId}`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ code: 'sk' })
+        .expect(409);
+
+      // Invalid academicYear, empty patch, invalid UUID, missing course, wrong Content-Type.
+      await request(app.getHttpServer())
+        .post('/api/courses')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send(coursePayload({ academicYear: '2026/28' }))
+        .expect(400);
+
+      await request(app.getHttpServer())
+        .patch(`/api/courses/${courseId}`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({})
+        .expect(400);
+
+      await request(app.getHttpServer())
+        .patch(`/api/courses/${courseId}`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .set('Content-Type', 'text/plain')
+        .send('{"name":"X"}')
+        .expect(415);
+
+      await request(app.getHttpServer())
+        .get('/api/courses/not-a-uuid')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(400);
+
+      await request(app.getHttpServer())
+        .get('/api/courses/99999999-9999-4999-8999-999999999999')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(404);
+    });
+
+    it('enforces DELETE /api/courses/:id RBAC (lecturer own empty vs 403/409, admin cascade)', async () => {
+      const courseRes = await request(app.getHttpServer())
+        .post('/api/courses')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send(coursePayload({ name: 'Algorytmy' }))
+        .expect(201);
+      const courseId = courseRes.body.id as string;
+
+      // Another lecturer gets 403 even on an empty course.
+      await request(app.getHttpServer())
+        .delete(`/api/courses/${courseId}`)
+        .set('Cookie', cookieFor(LECTURER_2))
+        .expect(403);
+
+      // Add a group -> groupCount becomes 1; owner lecturer gets 409 Conflict.
+      const groupRes = await request(app.getHttpServer())
+        .post('/api/groups')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ courseId, name: 'Grupa 1' })
+        .expect(201);
+      const groupId = groupRes.body.id as string;
+
+      const withGroup = await request(app.getHttpServer())
+        .get(`/api/courses/${courseId}`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(200);
+      expect(withGroup.body.groupCount).toBe(1);
+
+      await request(app.getHttpServer())
+        .delete(`/api/courses/${courseId}`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(409);
+
+      // Admin cascade-deletes the non-empty course together with its groups.
+      await request(app.getHttpServer())
+        .delete(`/api/courses/${courseId}`)
+        .set('Cookie', cookieFor(ADMIN_1))
+        .expect(204);
+
+      await request(app.getHttpServer())
+        .get(`/api/courses/${courseId}`)
+        .set('Cookie', cookieFor(ADMIN_1))
+        .expect(404);
+      await request(app.getHttpServer())
+        .get(`/api/groups/${groupId}`)
+        .set('Cookie', cookieFor(ADMIN_1))
+        .expect(404);
+
+      // Owner lecturer can delete their own empty course.
+      const emptyRes = await request(app.getHttpServer())
+        .post('/api/courses')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send(coursePayload({ name: 'Pusty przedmiot' }))
+        .expect(201);
+
+      await request(app.getHttpServer())
+        .delete(`/api/courses/${emptyRes.body.id}`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(204);
+    });
+
+    it('filters GET /api/groups/catalog by ?courseId without exposing roster', async () => {
+      const c1 = await request(app.getHttpServer())
+        .post('/api/courses')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send(coursePayload({ name: 'Algorytmy', code: 'ALG' }))
+        .expect(201);
+      const c2 = await request(app.getHttpServer())
+        .post('/api/courses')
+        .set('Cookie', cookieFor(LECTURER_2))
+        .send(coursePayload({ name: 'Bazy danych', code: 'BD' }))
+        .expect(201);
+
+      const g1 = await request(app.getHttpServer())
+        .post('/api/groups')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ courseId: c1.body.id, name: 'Grupa ALG' })
+        .expect(201);
+      await request(app.getHttpServer())
+        .post('/api/groups')
+        .set('Cookie', cookieFor(LECTURER_2))
+        .send({ courseId: c2.body.id, name: 'Grupa BD' })
+        .expect(201);
+
+      const filtered = await request(app.getHttpServer())
+        .get(`/api/groups/catalog?courseId=${c1.body.id}`)
+        .set('Cookie', cookieFor(LECTURER_2))
+        .expect(200);
+
+      expect(filtered.body).toEqual([
+        {
+          id: g1.body.id,
+          courseId: c1.body.id,
+          courseName: 'Algorytmy',
+          courseCode: 'ALG',
+          name: 'Grupa ALG',
+          semester: null,
+          lecturerLogin: 'lecturer1',
+        },
+      ]);
+
+      await request(app.getHttpServer())
+        .get('/api/groups/catalog?courseId=not-a-uuid')
+        .set('Cookie', cookieFor(STUDENT_1))
+        .expect(400);
+    });
+  });
+
   describe('GET /api/groups/:id/students', () => {
     async function createGroupOf(owner: UserSummary): Promise<string> {
       const courseRes = await request(app.getHttpServer())
         .post('/api/courses')
         .set('Cookie', cookieFor(ADMIN_1))
-        .send({ name: 'Programowanie obiektowe' })
+        .send(coursePayload({ name: 'Programowanie obiektowe' }))
         .expect(201);
       const groupRes = await request(app.getHttpServer())
         .post('/api/groups')
@@ -672,12 +999,12 @@ describe('Courses and Groups CRUD (e2e)', () => {
       const algRes = await request(app.getHttpServer())
         .post('/api/courses')
         .set('Cookie', cookieFor(ADMIN_1))
-        .send({ name: 'Algorytmy', code: 'ALG' })
+        .send(coursePayload({ name: 'Algorytmy', code: 'ALG' }))
         .expect(201);
       const ioRes = await request(app.getHttpServer())
         .post('/api/courses')
         .set('Cookie', cookieFor(LECTURER_1))
-        .send({ name: 'Inżynieria oprogramowania', code: null })
+        .send(coursePayload({ name: 'Inżynieria oprogramowania', code: null }))
         .expect(201);
 
       const gIoRes = await request(app.getHttpServer())
@@ -781,7 +1108,7 @@ describe('Courses and Groups CRUD (e2e)', () => {
       const courseRes = await request(app.getHttpServer())
         .post('/api/courses')
         .set('Cookie', cookieFor(ADMIN_1))
-        .send({ name: 'Sieci komputerowe', code: 'SK' })
+        .send(coursePayload({ name: 'Sieci komputerowe', code: 'SK' }))
         .expect(201);
 
       const ownRes = await request(app.getHttpServer())
@@ -820,7 +1147,7 @@ describe('Courses and Groups CRUD (e2e)', () => {
       const courseRes = await request(app.getHttpServer())
         .post('/api/courses')
         .set('Cookie', cookieFor(LECTURER_1))
-        .send({ name: 'Bazy danych', code: 'BD', description: 'Opis przedmiotu' })
+        .send(coursePayload({ name: 'Bazy danych', code: 'BD', description: 'Opis przedmiotu' }))
         .expect(201);
       const groupRes = await request(app.getHttpServer())
         .post('/api/groups')
@@ -863,7 +1190,7 @@ describe('Courses and Groups CRUD (e2e)', () => {
       const courseRes = await request(app.getHttpServer())
         .post('/api/courses')
         .set('Cookie', cookieFor(LECTURER_1))
-        .send({ name: 'Analiza matematyczna' })
+        .send(coursePayload({ name: 'Analiza matematyczna' }))
         .expect(201);
       const groupRes = await request(app.getHttpServer())
         .post('/api/groups')
@@ -901,7 +1228,7 @@ describe('Courses and Groups CRUD (e2e)', () => {
       const courseRes = await request(app.getHttpServer())
         .post('/api/courses')
         .set('Cookie', cookieFor(LECTURER_1))
-        .send({ name: 'Algorytmy' })
+        .send(coursePayload({ name: 'Algorytmy' }))
         .expect(201);
       const groupRes = await request(app.getHttpServer())
         .post('/api/groups')
@@ -924,7 +1251,7 @@ describe('Courses and Groups CRUD (e2e)', () => {
     const courseRes = await request(app.getHttpServer())
       .post('/api/courses')
       .set('Cookie', cookieFor(LECTURER_1))
-      .send({ name: 'Inżynieria oprogramowania' })
+      .send(coursePayload({ name: 'Inżynieria oprogramowania' }))
       .expect(201);
     const courseId = courseRes.body.id as string;
 
@@ -1013,14 +1340,14 @@ describe('Courses and Groups CRUD (e2e)', () => {
     const courseARes = await request(app.getHttpServer())
       .post('/api/courses')
       .set('Cookie', cookieFor(LECTURER_1))
-      .send({ name: 'Inżynieria oprogramowania' })
+      .send(coursePayload({ name: 'Inżynieria oprogramowania' }))
       .expect(201);
     const courseA = courseARes.body.id as string;
 
     const courseBRes = await request(app.getHttpServer())
       .post('/api/courses')
       .set('Cookie', cookieFor(LECTURER_1))
-      .send({ name: 'Algorytmy' })
+      .send(coursePayload({ name: 'Algorytmy' }))
       .expect(201);
     const courseB = courseBRes.body.id as string;
 
@@ -1104,7 +1431,7 @@ describe('Courses and Groups CRUD (e2e)', () => {
     const courseRes = await request(app.getHttpServer())
       .post('/api/courses')
       .set('Cookie', cookieFor(LECTURER_1))
-      .send({ name: 'Inżynieria oprogramowania' })
+      .send(coursePayload({ name: 'Inżynieria oprogramowania' }))
       .expect(201);
     const courseId = courseRes.body.id as string;
 
@@ -1199,7 +1526,7 @@ describe('Courses and Groups CRUD (e2e)', () => {
     const courseRes = await request(app.getHttpServer())
       .post('/api/courses')
       .set('Cookie', cookieFor(LECTURER_1))
-      .send({ name: 'Inżynieria oprogramowania' })
+      .send(coursePayload({ name: 'Inżynieria oprogramowania' }))
       .expect(201);
 
     const groupRes = await request(app.getHttpServer())
@@ -1287,7 +1614,7 @@ describe('Courses and Groups CRUD (e2e)', () => {
     const courseRes = await request(app.getHttpServer())
       .post('/api/courses')
       .set('Cookie', cookieFor(LECTURER_1))
-      .send({ name: 'Inżynieria oprogramowania' })
+      .send(coursePayload({ name: 'Inżynieria oprogramowania' }))
       .expect(201);
 
     const groupRes = await request(app.getHttpServer())
@@ -1401,7 +1728,7 @@ describe('Courses and Groups CRUD (e2e)', () => {
     const courseRes = await request(app.getHttpServer())
       .post('/api/courses')
       .set('Cookie', cookieFor(LECTURER_1))
-      .send({ name: 'Bazy danych' })
+      .send(coursePayload({ name: 'Bazy danych' }))
       .expect(201);
 
     const groupRes = await request(app.getHttpServer())
@@ -1454,7 +1781,7 @@ describe('Courses and Groups CRUD (e2e)', () => {
       const courseRes = await request(app.getHttpServer())
         .post('/api/courses')
         .set('Cookie', cookieFor(LECTURER_1))
-        .send({ name: 'Punkty' })
+        .send(coursePayload({ name: 'Punkty' }))
         .expect(201);
       const groupRes = await request(app.getHttpServer())
         .post('/api/groups')
@@ -1587,7 +1914,7 @@ describe('Courses and Groups CRUD (e2e)', () => {
       const courseRes = await request(app.getHttpServer())
         .post('/api/courses')
         .set('Cookie', cookieFor(LECTURER_1))
-        .send({ name: 'Historia punktów' })
+        .send(coursePayload({ name: 'Historia punktów' }))
         .expect(201);
       const groupRes = await request(app.getHttpServer())
         .post('/api/groups')
@@ -1693,7 +2020,7 @@ describe('Courses and Groups CRUD (e2e)', () => {
       const courseRes = await request(app.getHttpServer())
         .post('/api/courses')
         .set('Cookie', cookieFor(LECTURER_1))
-        .send({ name: 'Izolacja punktów' })
+        .send(coursePayload({ name: 'Izolacja punktów' }))
         .expect(201);
       const courseId = courseRes.body.id as string;
 
@@ -1847,6 +2174,177 @@ describe('Courses and Groups CRUD (e2e)', () => {
         .set('Cookie', cookieFor(LECTURER_1))
         .send({ amount: 99_999_999.99 })
         .expect(201);
+    });
+  });
+
+  describe('GET /api/student/points (SCRUM-125)', () => {
+    const STUDENT_2_ID = '55555555-5555-4555-8555-555555555555';
+
+    it('enforces student-only access (401 anonymous, 403 lecturer/admin) and returns [] when unenrolled', async () => {
+      await request(app.getHttpServer()).get('/api/student/points').expect(401);
+      await request(app.getHttpServer())
+        .get('/api/student/points')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(403);
+      await request(app.getHttpServer())
+        .get('/api/student/points')
+        .set('Cookie', cookieFor(ADMIN_1))
+        .expect(403);
+
+      const empty = await request(app.getHttpServer())
+        .get('/api/student/points')
+        .set('Cookie', cookieFor(STUDENT_1))
+        .expect(200);
+      expect(empty.body).toEqual([]);
+    });
+
+    it('returns only enrolled groups with chronological history and never leaks other students or foreign groups', async () => {
+      const algRes = await request(app.getHttpServer())
+        .post('/api/courses')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send(coursePayload({ name: 'Algorytmy', code: 'ALG' }))
+        .expect(201);
+      const bdRes = await request(app.getHttpServer())
+        .post('/api/courses')
+        .set('Cookie', cookieFor(LECTURER_2))
+        .send(coursePayload({ name: 'Bazy danych', code: null }))
+        .expect(201);
+
+      const groupA = (
+        await request(app.getHttpServer())
+          .post('/api/groups')
+          .set('Cookie', cookieFor(LECTURER_1))
+          .send({ courseId: algRes.body.id, name: 'Grupa A', semester: '2026/27-Z' })
+          .expect(201)
+      ).body.id as string;
+
+      const groupB = (
+        await request(app.getHttpServer())
+          .post('/api/groups')
+          .set('Cookie', cookieFor(LECTURER_2))
+          .send({ courseId: bdRes.body.id, name: 'Grupa B' })
+          .expect(201)
+      ).body.id as string;
+
+      const foreignGroup = (
+        await request(app.getHttpServer())
+          .post('/api/groups')
+          .set('Cookie', cookieFor(LECTURER_2))
+          .send({ courseId: bdRes.body.id, name: 'Tajna grupa' })
+          .expect(201)
+      ).body.id as string;
+
+      const now = new Date('2026-12-01T10:00:00.000Z');
+      repository.users.set(STUDENT_2_ID, {
+        id: STUDENT_2_ID,
+        login: 's500999',
+        role: 'student',
+      });
+      repository.students.set(groupA, [
+        { id: STUDENT_1.id, login: STUDENT_1.login, assignedAt: now },
+        { id: STUDENT_2_ID, login: 's500999', assignedAt: now },
+      ]);
+      repository.students.set(groupB, [
+        { id: STUDENT_1.id, login: STUDENT_1.login, assignedAt: now },
+      ]);
+      repository.students.set(foreignGroup, [
+        { id: STUDENT_2_ID, login: 's500999', assignedAt: now },
+      ]);
+
+      // Awards for STUDENT_1 in groupA
+      await request(app.getHttpServer())
+        .post(`/api/groups/${groupA}/students/${STUDENT_1.id}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ amount: 2.5, comment: 'Aktywność' })
+        .expect(201);
+      await request(app.getHttpServer())
+        .post(`/api/groups/${groupA}/students/${STUDENT_1.id}/points`)
+        .set('Cookie', cookieFor(ADMIN_1))
+        .send({ amount: -0.5, comment: 'Korekta' })
+        .expect(201);
+
+      // Awards for STUDENT_2 (must never appear in STUDENT_1 response)
+      await request(app.getHttpServer())
+        .post(`/api/groups/${groupA}/students/${STUDENT_2_ID}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ amount: 10, comment: 'Cudzy wpis w tej samej grupie' })
+        .expect(201);
+      await request(app.getHttpServer())
+        .post(`/api/groups/${foreignGroup}/students/${STUDENT_2_ID}/points`)
+        .set('Cookie', cookieFor(LECTURER_2))
+        .send({ amount: 7, comment: 'Cudzy wpis w obcej grupie' })
+        .expect(201);
+
+      // Simulate deleted awarding user on second transaction and ensure distinct timestamps.
+      const ownAwards = repository.pointTransactions.filter(
+        (tx) => tx.groupId === groupA && tx.studentId === STUDENT_1.id,
+      );
+      ownAwards[0].createdAt = new Date('2026-12-01T11:00:00.000Z');
+      ownAwards[1].createdAt = new Date('2026-12-01T11:05:00.000Z');
+      ownAwards[1].awardedBy = null;
+
+      const res = await request(app.getHttpServer())
+        .get('/api/student/points')
+        .set('Cookie', cookieFor(STUDENT_1))
+        .expect(200);
+
+      expect(res.body).toEqual([
+        {
+          groupId: groupA,
+          groupName: 'Grupa A',
+          courseId: algRes.body.id,
+          courseName: 'Algorytmy',
+          courseCode: 'ALG',
+          semester: '2026/27-Z',
+          lecturerLogin: 'lecturer1',
+          assignedAt: '2026-12-01T10:00:00.000Z',
+          pointsTotal: 2,
+          transactions: [
+            {
+              id: ownAwards[0].id,
+              amount: 2.5,
+              comment: 'Aktywność',
+              awardedBy: LECTURER_1.id,
+              awardedByLogin: 'lecturer1',
+              createdAt: '2026-12-01T11:00:00.000Z',
+            },
+            {
+              id: ownAwards[1].id,
+              amount: -0.5,
+              comment: 'Korekta',
+              awardedBy: null,
+              awardedByLogin: null,
+              createdAt: '2026-12-01T11:05:00.000Z',
+            },
+          ],
+        },
+        {
+          groupId: groupB,
+          groupName: 'Grupa B',
+          courseId: bdRes.body.id,
+          courseName: 'Bazy danych',
+          courseCode: null,
+          semester: null,
+          lecturerLogin: 'lecturer2',
+          assignedAt: '2026-12-01T10:00:00.000Z',
+          pointsTotal: 0,
+          transactions: [],
+        },
+      ]);
+
+      const serialized = JSON.stringify(res.body);
+      expect(serialized).not.toContain(STUDENT_2_ID);
+      expect(serialized).not.toContain('s500999');
+      expect(serialized).not.toContain('Tajna grupa');
+      expect(serialized).not.toContain('Cudzy wpis');
+
+      // Unenroll STUDENT_1 from groupA -> groupA and its points are excluded.
+      repository.students.set(groupA, [{ id: STUDENT_2_ID, login: 's500999', assignedAt: now }]);
+      const afterUnenroll = await request(app.getHttpServer())
+        .get('/api/student/points')
+        .set('Cookie', cookieFor(STUDENT_1))
+        .expect(200);
+      expect(afterUnenroll.body.map((g: { groupId: string }) => g.groupId)).toEqual([groupB]);
     });
   });
 });

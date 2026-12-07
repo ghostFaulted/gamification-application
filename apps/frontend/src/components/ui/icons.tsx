@@ -34,6 +34,14 @@ export function CheckCircleIcon(props: IconProps) {
   );
 }
 
+export function CheckIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} width={18} height={18} strokeWidth={2.5} {...props}>
+      <polyline points="5 12 10 17 19 7" />
+    </svg>
+  );
+}
+
 export function InfoIcon(props: IconProps) {
   return (
     <svg {...baseProps} {...props}>
