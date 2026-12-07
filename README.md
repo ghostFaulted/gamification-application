@@ -116,6 +116,8 @@ docker compose exec ldap sh -c \
   "(member=cn=student1,ou=Students,ou=People,dc=labs,dc=wmi,dc=amu,dc=edu,dc=pl)" cn'
 ```
 
+Domyślnie slapd nie loguje pojedynczych połączeń (`LDAP_LOG_LEVEL=0`), więc healthcheck nie zaśmieca konsoli. Przy debugowaniu logowania ustaw w `.env` `LDAP_LOG_LEVEL=256` i zrestartuj `ldap`.
+
 Seed jest wbudowany w obraz (`docker/ldap/Dockerfile` + `bootstrap/50-seed.ldif`). Po zmianie seeda: `docker compose build ldap && docker compose up -d ldap` (przy zmianie danych często też `docker compose down -v`, bo volume trzyma stary katalog).
 
 Wydziałowy LABS (`ldaps://labs.wmi.amu.edu.pl:636`) to osobne środowisko; lokalny kontener jest do codziennej pracy bez VPN/SSH. Backend (SCRUM-49): najpierw wyszukaj DN po `uid` jako admin, potem bind hasłem użytkownika, potem grupa przez `(member=<dn>)`.
