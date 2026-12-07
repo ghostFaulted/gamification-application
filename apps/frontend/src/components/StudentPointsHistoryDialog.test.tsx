@@ -109,7 +109,7 @@ describe('StudentPointsHistoryDialog', () => {
     renderDialog(readyView(entry));
 
     const items = within(screen.getByRole('list')).getAllByRole('listitem');
-    expect(items[0].textContent).toMatch(/^-1,5\d{2}\.12\.2026.*Konto prowadzącego usunięte$/);
+    expect(items[0].textContent).toMatch(/^-1,501\.12\.2026.*Konto prowadzącego usunięte$/);
     expect(items[1].textContent).toMatch(/^\+0,525\.11\.2026.*Przyznał\(a\): lecturer1Korekta$/);
     expect(items[2].textContent).toContain('Aktywność na zajęciach');
     expect(items[2].querySelector('time')?.getAttribute('datetime')).toBe(

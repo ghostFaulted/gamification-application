@@ -261,10 +261,8 @@ describe('formatSignedPoints', () => {
 });
 
 describe('formatTransactionDate', () => {
-  it('formats an ISO timestamp as a Polish date with time', () => {
-    expect(formatTransactionDate('2026-12-01T12:00:00.000Z')).toMatch(
-      /^01\.12\.2026, \d{2}:\d{2}$/,
-    );
+  it('formats an ISO timestamp as a Polish date with time in Europe/Warsaw', () => {
+    expect(formatTransactionDate('2026-12-01T12:00:00.000Z')).toBe('01.12.2026, 13:00');
   });
 
   it('returns an unparsable value unchanged', () => {

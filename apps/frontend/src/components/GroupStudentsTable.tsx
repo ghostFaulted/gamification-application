@@ -151,7 +151,7 @@ export function GroupStudentsTable({
                   <button
                     type="button"
                     className="students-table__history"
-                    aria-label={`Historia punktów studenta ${student.login}`}
+                    aria-label={`Historia punktów studenta ${student.login}: ${formatPoints(studentPointsTotal(student))} pkt`}
                     aria-busy={historyBusy || undefined}
                     disabled={historyBusy}
                     onClick={() => onShowHistory(student)}
@@ -231,6 +231,10 @@ function InlineAwardField({
   const hasDraft = amountText !== '';
   const popoverOpen = Boolean(fieldMessage) && (inputFocused || iconHovered);
 
+  if (amountText === '' && showZeroError) {
+    setShowZeroError(false);
+  }
+
   useEffect(() => {
     return () => {
       if (limitHintTimer.current) clearTimeout(limitHintTimer.current);
@@ -251,8 +255,15 @@ function InlineAwardField({
       const wrap = wrapRef.current;
       if (!message || !wrap) return;
       const rect = wrap.getBoundingClientRect();
-      message.style.top = `${rect.bottom + 4}px`;
-      message.style.left = `${rect.left}px`;
+      const popover = message.getBoundingClientRect();
+      const gap = 4;
+      const margin = 16;
+      const fitsBelow = popover.height <= window.innerHeight - rect.bottom - gap;
+      const top = fitsBelow ? rect.bottom + gap : rect.top - popover.height - gap;
+      const maxLeft = window.innerWidth - popover.width - margin;
+      const left = Math.min(Math.max(rect.left, margin), Math.max(margin, maxLeft));
+      message.style.top = `${top}px`;
+      message.style.left = `${left}px`;
     }
     place();
     window.addEventListener('scroll', place, true);

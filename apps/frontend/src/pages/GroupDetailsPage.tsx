@@ -343,7 +343,7 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
             />
           )}
 
-          {historyTarget && (
+          {historyTarget && !awardTarget && (
             <StudentPointsHistoryDialog
               groupId={state.group.id}
               student={historyTarget.student}

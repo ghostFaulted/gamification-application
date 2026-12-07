@@ -92,6 +92,7 @@ export function AwardPointsDialog({
   function step(direction: 1 | -1) {
     const next = addPointStep(stepperSource, direction);
     setAmountText(formatPoints(next));
+    setShowZeroError(next === 0);
     if (Math.abs(next) >= MAX_AWARD_AMOUNT) {
       showLimitHint('range');
     } else {
