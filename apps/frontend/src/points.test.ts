@@ -14,6 +14,9 @@ import {
   clampAwardAmount,
   formatAwardedPlaceholder,
   formatPoints,
+  formatSignedPoints,
+  formatTransactionDate,
+  newestFirst,
   prefillAwardAmountInput,
   isAllowedAwardAmountInput,
   isAwardableAmount,
@@ -245,5 +248,47 @@ describe('award amount limit', () => {
     expect(clampAwardAmount(1e9)).toBe(MAX_AWARD_AMOUNT);
     expect(clampAwardAmount(-1e9)).toBe(-MAX_AWARD_AMOUNT);
     expect(clampAwardAmount(5)).toBe(5);
+  });
+});
+
+describe('formatSignedPoints', () => {
+  it('adds a plus to positive amounts and uses comma decimals', () => {
+    expect(formatSignedPoints(5)).toBe('+5');
+    expect(formatSignedPoints(1.25)).toBe('+1,25');
+    expect(formatSignedPoints(-0.5)).toBe('-0,5');
+    expect(formatSignedPoints(0)).toBe('0');
+  });
+});
+
+describe('formatTransactionDate', () => {
+  it('formats an ISO timestamp as a Polish date with time', () => {
+    expect(formatTransactionDate('2026-12-01T12:00:00.000Z')).toMatch(
+      /^01\.12\.2026, \d{2}:\d{2}$/,
+    );
+  });
+
+  it('returns an unparsable value unchanged', () => {
+    expect(formatTransactionDate('not a date')).toBe('not a date');
+  });
+});
+
+describe('newestFirst', () => {
+  it('sorts by time descending without changing the input', () => {
+    const input = [
+      { id: 'a', createdAt: '2026-11-01T10:00:00.000Z' },
+      { id: 'c', createdAt: '2026-11-03T10:00:00.000Z' },
+      { id: 'b', createdAt: '2026-11-02T10:00:00.000Z' },
+    ];
+    expect(newestFirst(input).map((item) => item.id)).toEqual(['c', 'b', 'a']);
+    expect(input.map((item) => item.id)).toEqual(['a', 'c', 'b']);
+  });
+
+  it('puts the later of two equal timestamps first', () => {
+    const createdAt = '2026-11-01T10:00:00.000Z';
+    const input = [
+      { id: 'first', createdAt },
+      { id: 'second', createdAt },
+    ];
+    expect(newestFirst(input).map((item) => item.id)).toEqual(['second', 'first']);
   });
 });

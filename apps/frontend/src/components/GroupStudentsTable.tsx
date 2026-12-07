@@ -12,7 +12,7 @@ import {
   parseAwardAmountInput,
 } from '../points';
 import { Button } from './ui';
-import { CheckIcon, SpinnerIcon } from './ui/icons';
+import { CheckIcon, HistoryIcon, SpinnerIcon } from './ui/icons';
 import './GroupStudentsTable.css';
 
 export const INLINE_AWARD_HIGHLIGHT_MS = 1600;
@@ -26,6 +26,7 @@ export function GroupStudentsTable({
   groupId,
   students,
   onAward,
+  onShowHistory,
   onAwarded,
   onAwardError,
   externalAward,
@@ -33,6 +34,7 @@ export function GroupStudentsTable({
   groupId: string;
   students: readonly GroupStudentDto[];
   onAward: (student: GroupStudentDto, amountText: string) => void;
+  onShowHistory: (student: GroupStudentDto) => void;
   onAwarded: (result: AwardPointsResponse) => void;
   onAwardError: (message: string) => void;
   /** Award from AwardPointsDialog; updates the placeholder and clears that row's draft. */
@@ -121,7 +123,15 @@ export function GroupStudentsTable({
                 <td className="students-table__index">{index + 1}</td>
                 <td className="students-table__login">{student.login}</td>
                 <td className="students-table__points">
-                  {formatPoints(studentPointsTotal(student))}
+                  <button
+                    type="button"
+                    className="students-table__history"
+                    aria-label={`Historia punktów studenta ${student.login}`}
+                    onClick={() => onShowHistory(student)}
+                  >
+                    {formatPoints(studentPointsTotal(student))}
+                    <HistoryIcon className="students-table__history-icon" />
+                  </button>
                 </td>
                 <td className="students-table__actions">
                   <InlineAwardField

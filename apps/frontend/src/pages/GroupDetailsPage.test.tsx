@@ -620,3 +620,62 @@ describe('GroupDetailsPage', () => {
     );
   });
 });
+
+describe('GroupDetailsPage points history', () => {
+  const POINTS_URL = `${GROUP_URL}/points`;
+
+  it('opens the history of the clicked student from the table and closes it', async () => {
+    const routes = okGroup();
+    routes[`GET ${POINTS_URL}`] = [
+      () =>
+        jsonResponse(200, [
+          {
+            studentId: 'id-2',
+            login: 's500002',
+            pointsTotal: 3,
+            transactions: [
+              {
+                id: 'tx-1',
+                amount: 3,
+                comment: 'Zadanie domowe',
+                awardedBy: group.lecturerId,
+                awardedByLogin: 'lecturer1',
+                createdAt: '2026-12-01T12:00:00.000Z',
+              },
+            ],
+          },
+        ]),
+    ];
+    const fetchMock = mockApi(routes);
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalledWith(POINTS_URL, expect.anything());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Historia punktów studenta s500002' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Historia punktów' });
+    expect(await within(dialog).findByText('Zadanie domowe')).toBeTruthy();
+    expect(within(dialog).getByText('Student: s500002 · Suma: 3 pkt')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledWith(POINTS_URL, expect.anything());
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Zamknij' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('keeps the page usable when the history fails to load', async () => {
+    const routes = okGroup();
+    routes[`GET ${POINTS_URL}`] = [() => jsonResponse(500, { message: 'boom' })];
+    mockApi(routes);
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Historia punktów studenta s500001' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Historia punktów' });
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      'Nie udało się wczytać historii punktów. Spróbuj ponownie.',
+    );
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Zamknij' }));
+    expect(screen.getByRole('heading', { name: 'Lista studentów (2)' })).toBeTruthy();
+  });
+});

@@ -12,6 +12,8 @@ export interface DialogProps {
   confirmDisabled?: boolean;
   confirmVariant?: 'primary' | 'danger';
   cancelVariant?: 'secondary' | 'danger-secondary';
+  /** Hides the cancel button, for read-only dialogs closed with the confirm button. */
+  hideCancel?: boolean;
   className?: string;
   onCancel: () => void;
   onConfirm: () => void;
@@ -30,6 +32,7 @@ export function Dialog({
   confirmDisabled = false,
   confirmVariant = 'primary',
   cancelVariant = 'secondary',
+  hideCancel = false,
   className,
   onCancel,
   onConfirm,
@@ -115,9 +118,11 @@ export function Dialog({
         {children}
       </div>
       <div className="ui-dialog__actions">
-        <Button variant={cancelVariant} onClick={requestCancel} disabled={confirmLoading}>
-          Anuluj
-        </Button>
+        {!hideCancel && (
+          <Button variant={cancelVariant} onClick={requestCancel} disabled={confirmLoading}>
+            Anuluj
+          </Button>
+        )}
         <Button
           ref={confirmRef}
           className="ui-dialog__confirm"

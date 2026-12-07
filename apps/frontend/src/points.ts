@@ -26,10 +26,36 @@ export function formatPoints(value: number): string {
   return pointsFormat.format(value);
 }
 
-/** Last awarded amount as a field placeholder: "+5", "+2,5", "-3", "-0,5". */
-export function formatAwardedPlaceholder(amount: number): string {
+/** Amount with an explicit plus for positive values: "+5", "+2,5", "-3", "-0,5". */
+export function formatSignedPoints(amount: number): string {
   const formatted = formatPoints(amount);
   return amount > 0 ? `+${formatted}` : formatted;
+}
+
+/** Last awarded amount as a field placeholder: "+5", "+2,5", "-3", "-0,5". */
+export function formatAwardedPlaceholder(amount: number): string {
+  return formatSignedPoints(amount);
+}
+
+const transactionDateFormat = new Intl.DateTimeFormat('pl-PL', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+/** "01.12.2026, 14:30" in the browser's time zone; an unparsable value is returned as is. */
+export function formatTransactionDate(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? iso : transactionDateFormat.format(date);
+}
+
+/** The API lists transactions oldest first; the history shows the newest on top. */
+export function newestFirst<T extends { createdAt: string }>(transactions: readonly T[]): T[] {
+  return [...transactions]
+    .reverse()
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || 0);
 }
 
 /**

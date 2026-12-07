@@ -211,3 +211,22 @@ describe('Dialog Enter to confirm', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Usuń' }));
   });
 });
+
+describe('Dialog hideCancel', () => {
+  it('omits the cancel button and keeps the confirm button', () => {
+    render(
+      <Dialog
+        open
+        hideCancel
+        title="Historia"
+        confirmLabel="Zamknij"
+        onCancel={vi.fn()}
+        onConfirm={vi.fn()}
+      >
+        <p>Treść</p>
+      </Dialog>,
+    );
+    expect(screen.queryByRole('button', { name: 'Anuluj' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Zamknij' })).toBeTruthy();
+  });
+});

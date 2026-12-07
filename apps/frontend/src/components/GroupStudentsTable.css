@@ -191,3 +191,34 @@
   background: var(--color-success-bg);
   transition: background 0.25s ease;
 }
+
+.students-table__history {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.students-table__history:hover {
+  color: var(--color-brand);
+}
+
+.students-table__history:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.students-table__history-icon {
+  color: var(--color-text-subtle);
+}
+
+.students-table__history:hover .students-table__history-icon {
+  color: inherit;
+}

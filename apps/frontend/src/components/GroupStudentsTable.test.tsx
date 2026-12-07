@@ -51,10 +51,12 @@ afterEach(() => {
 
 function Harness({
   onAward = vi.fn(),
+  onShowHistory = vi.fn(),
   onAwardError = vi.fn(),
   externalAward = null,
 }: {
   onAward?: (student: GroupStudentDto, amountText: string) => void;
+  onShowHistory?: (student: GroupStudentDto) => void;
   onAwardError?: (message: string) => void;
   externalAward?: AwardPointsResponse | null;
 }) {
@@ -64,6 +66,7 @@ function Harness({
       groupId={GROUP_ID}
       students={students}
       onAward={onAward}
+      onShowHistory={onShowHistory}
       onAwarded={(result) =>
         setStudents((current) =>
           current.map((student) =>
@@ -356,5 +359,26 @@ describe('GroupStudentsTable inline award', () => {
     resolve?.(jsonResponse(201, awarded));
     await waitFor(() => expect(inlineInput().value).toBe(''));
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('GroupStudentsTable history entry point', () => {
+  it('renders a history button with the total in each Punkty cell', () => {
+    mockApi({});
+    render(<Harness />);
+
+    const button = screen.getByRole('button', { name: 'Historia punktów studenta s500002' });
+    expect(button.textContent).toBe('2');
+    expect(button.closest('td')?.className).toContain('students-table__points');
+  });
+
+  it('calls onShowHistory with the student of the clicked row', () => {
+    mockApi({});
+    const onShowHistory = vi.fn();
+    render(<Harness onShowHistory={onShowHistory} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Historia punktów studenta s500002' }));
+    expect(onShowHistory).toHaveBeenCalledTimes(1);
+    expect(onShowHistory).toHaveBeenCalledWith(student2);
   });
 });

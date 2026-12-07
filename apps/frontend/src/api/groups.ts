@@ -6,6 +6,7 @@ import type {
   GroupCatalogItemDto,
   GroupDto,
   GroupStudentDto,
+  GroupStudentPointsDto,
   GroupStudentsImportReport,
   UpdateGroupRequest,
 } from '@gamification/shared';
@@ -47,6 +48,30 @@ export function studentPointsTotal(student: Pick<GroupStudentDto, 'pointsTotal'>
   return typeof student.pointsTotal === 'number' && Number.isFinite(student.pointsTotal)
     ? student.pointsTotal
     : 0;
+}
+
+/**
+ * Totals and transaction history of every student in a group (GET /api/groups/:id/points).
+ * Same access rules as fetchGroup; transactions are listed oldest first.
+ */
+export function fetchGroupPoints(
+  groupId: string,
+  signal?: AbortSignal,
+): Promise<GroupStudentPointsDto[]> {
+  return apiFetch<GroupStudentPointsDto[]>(`/api/groups/${encodeURIComponent(groupId)}/points`, {
+    signal,
+  });
+}
+
+/** Polish message for a failed history load (403/404/network, or a generic 5xx). */
+export function pointsHistoryErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 0) return error.message;
+    if (error.status === 400) return 'Nieprawidłowy adres grupy.';
+    if (error.status === 403) return 'Nie masz uprawnień do historii punktów w tej grupie.';
+    if (error.status === 404) return 'Nie znaleziono grupy.';
+  }
+  return userFacingApiError(error, 'Nie udało się wczytać historii punktów. Spróbuj ponownie.');
 }
 
 /**

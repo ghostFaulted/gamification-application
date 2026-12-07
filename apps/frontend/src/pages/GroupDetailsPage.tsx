@@ -6,6 +6,7 @@ import { AwardPointsDialog } from '../components/AwardPointsDialog';
 import { DeleteGroupDialog } from '../components/DeleteGroupDialog';
 import { ImportError, validateCsvFile } from '../api/users';
 import { GroupStudentsTable } from '../components/GroupStudentsTable';
+import { StudentPointsHistoryDialog } from '../components/StudentPointsHistoryDialog';
 import { Alert, Button, ButtonLink } from '../components/ui';
 import { AlertCircleIcon, SpinnerIcon } from '../components/ui/icons';
 import { awardSuccessToast } from '../points';
@@ -49,6 +50,7 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
     student: GroupStudentDto;
     amountText: string;
   } | null>(null);
+  const [historyTarget, setHistoryTarget] = useState<GroupStudentDto | null>(null);
   const [externalAward, setExternalAward] = useState<AwardPointsResponse | null>(null);
   const navigate = useNavigate();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -266,6 +268,7 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
             groupId={state.group.id}
             students={state.students}
             onAward={(student, amountText) => setAwardTarget({ student, amountText })}
+            onShowHistory={setHistoryTarget}
             onAwarded={applyAwardResult}
             onAwardError={(message) => setToast({ type: 'error', message })}
             externalAward={externalAward}
@@ -294,6 +297,14 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
               onAwarded={handleAwarded}
             />
           )}
+
+          {historyTarget && (
+            <StudentPointsHistoryDialog
+              groupId={state.group.id}
+              student={historyTarget}
+              onClose={() => setHistoryTarget(null)}
+            />
+          )}
         </>
       )}
     </main>
@@ -304,6 +315,7 @@ function GroupStudentsPanel({
   groupId,
   students,
   onAward,
+  onShowHistory,
   onAwarded,
   onAwardError,
   externalAward,
@@ -311,6 +323,7 @@ function GroupStudentsPanel({
   groupId: string;
   students: readonly GroupStudentDto[];
   onAward: (student: GroupStudentDto, amountText: string) => void;
+  onShowHistory: (student: GroupStudentDto) => void;
   onAwarded: (result: AwardPointsResponse) => void;
   onAwardError: (message: string) => void;
   externalAward?: AwardPointsResponse | null;
@@ -333,6 +346,7 @@ function GroupStudentsPanel({
           groupId={groupId}
           students={students}
           onAward={onAward}
+          onShowHistory={onShowHistory}
           onAwarded={onAwarded}
           onAwardError={onAwardError}
           externalAward={externalAward}
