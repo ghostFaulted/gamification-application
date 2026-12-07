@@ -5,7 +5,7 @@ import type {
   GroupStudentDto,
   GroupStudentsImportReport,
 } from '@gamification/shared';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AuthContext, type AuthContextValue } from '../auth/AuthContext';
@@ -94,6 +94,10 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+
+function historyButtonName(login: string, total = '0') {
+  return `Historia punktów studenta ${login}: ${total} pkt`;
+}
 
 describe('GroupDetailsPage', () => {
   it('loads the group and its students and shows them in the table', async () => {
@@ -618,5 +622,426 @@ describe('GroupDetailsPage', () => {
     expect(errorToast.textContent).toBe(
       'Nie dodano nowych studentów. Już w grupie: 3. Pominięte konta pracowników: 1.',
     );
+  });
+});
+
+describe('GroupDetailsPage points history', () => {
+  const POINTS_URL = `${GROUP_URL}/points`;
+
+  it('fetches first, shows a busy state on the clicked button, then opens the dialog', async () => {
+    let resolve: ((value: Response) => void) | undefined;
+    const routes = okGroup();
+    routes[`GET ${POINTS_URL}`] = [
+      () =>
+        new Promise<Response>((res) => {
+          resolve = res;
+        }),
+    ];
+    const fetchMock = mockApi(routes);
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalledWith(POINTS_URL, expect.anything());
+
+    const button = screen.getByRole('button', { name: historyButtonName('s500002') });
+    const other = screen.getByRole('button', { name: historyButtonName('s500001') });
+    fireEvent.click(button);
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(button.getAttribute('aria-busy')).toBe('true'));
+    expect(button).toHaveProperty('disabled', true);
+    expect(button.querySelector('.students-table__history-spinner')).toBeTruthy();
+    expect(other.getAttribute('aria-busy')).toBeNull();
+    expect(other).toHaveProperty('disabled', false);
+    expect(fetchMock).toHaveBeenCalledWith(POINTS_URL, expect.anything());
+
+    resolve?.(
+      jsonResponse(200, [
+        {
+          studentId: 'id-2',
+          login: 's500002',
+          pointsTotal: 3,
+          transactions: [
+            {
+              id: 'tx-1',
+              amount: 3,
+              comment: 'Zadanie domowe',
+              awardedBy: group.lecturerId,
+              awardedByLogin: 'lecturer1',
+              createdAt: '2026-12-01T12:00:00.000Z',
+            },
+          ],
+        },
+      ]),
+    );
+
+    const dialog = await screen.findByRole('dialog', { name: 'Historia punktów' });
+    expect(within(dialog).getByText('Zadanie domowe')).toBeTruthy();
+    expect(within(dialog).getByText('Student: s500002 · Suma: 3 pkt')).toBeTruthy();
+    expect(within(dialog).queryByText('Ładowanie historii…')).toBeNull();
+    expect(button.getAttribute('aria-busy')).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Zamknij' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('opens the dialog on a failed load and keeps the page usable', async () => {
+    const routes = okGroup();
+    routes[`GET ${POINTS_URL}`] = [() => jsonResponse(500, { message: 'boom' })];
+    mockApi(routes);
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+
+    fireEvent.click(screen.getByRole('button', { name: historyButtonName('s500001') }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    const dialog = await screen.findByRole('dialog', { name: 'Historia punktów' });
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      'Nie udało się wczytać historii punktów. Spróbuj ponownie.',
+    );
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Zamknij' }));
+    expect(screen.getByRole('heading', { name: 'Lista studentów (2)' })).toBeTruthy();
+  });
+
+  it('opens the history dialog only after the award form is closed', async () => {
+    let resolveHistory: ((value: Response) => void) | undefined;
+    const routes = okGroup();
+    routes[`GET ${POINTS_URL}`] = [
+      () =>
+        new Promise<Response>((res) => {
+          resolveHistory = res;
+        }),
+    ];
+    mockApi(routes);
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+
+    fireEvent.click(screen.getByRole('button', { name: historyButtonName('s500002') }));
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('button', { name: historyButtonName('s500002') })
+          .getAttribute('aria-busy'),
+      ).toBe('true'),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Przyznaj punkty studentowi s500001' }));
+    expect(await screen.findByRole('dialog', { name: 'Przyznaj punkty' })).toBeTruthy();
+
+    await act(async () => {
+      resolveHistory?.(
+        jsonResponse(200, [
+          {
+            studentId: 'id-2',
+            login: 's500002',
+            pointsTotal: 3,
+            transactions: [
+              {
+                id: 'tx-1',
+                amount: 3,
+                comment: 'Zadanie domowe',
+                awardedBy: group.lecturerId,
+                awardedByLogin: 'lecturer1',
+                createdAt: '2026-12-01T12:00:00.000Z',
+              },
+            ],
+          },
+        ]),
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+
+    expect(screen.getByRole('dialog', { name: 'Przyznaj punkty' })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Historia punktów' })).toBeNull();
+    expect(screen.queryByText('Zadanie domowe')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Anuluj' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Historia punktów' });
+    expect(within(dialog).getByText('Zadanie domowe')).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Przyznaj punkty' })).toBeNull();
+  });
+
+  it('refetches deferred history after awarding points to the same student', async () => {
+    let resolveFirst: ((value: Response) => void) | undefined;
+    let resolveSecond: ((value: Response) => void) | undefined;
+    const awardUrl = `${STUDENTS_URL}/${student(1).id}/points`;
+    const routes = okGroup();
+    routes[`GET ${POINTS_URL}`] = [
+      () =>
+        new Promise<Response>((res) => {
+          resolveFirst = res;
+        }),
+      () =>
+        new Promise<Response>((res) => {
+          resolveSecond = res;
+        }),
+    ];
+    routes[`POST ${awardUrl}`] = [
+      () =>
+        jsonResponse(201, {
+          id: 'tx-new',
+          studentId: student(1).id,
+          amount: 2,
+          comment: 'Nowa nagroda',
+          awardedBy: group.lecturerId,
+          createdAt: '2026-12-01T13:00:00.000Z',
+          pointsTotal: 3,
+        }),
+    ];
+    mockApi(routes);
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+
+    fireEvent.click(screen.getByRole('button', { name: historyButtonName('s500001') }));
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('button', { name: historyButtonName('s500001') })
+          .getAttribute('aria-busy'),
+      ).toBe('true'),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Przyznaj punkty studentowi s500001' }));
+    expect(await screen.findByRole('dialog', { name: 'Przyznaj punkty' })).toBeTruthy();
+
+    await act(async () => {
+      resolveFirst?.(
+        jsonResponse(200, [
+          {
+            studentId: 'id-1',
+            login: 's500001',
+            pointsTotal: 1,
+            transactions: [
+              {
+                id: 'tx-old',
+                amount: 1,
+                comment: 'Stary wpis',
+                awardedBy: group.lecturerId,
+                awardedByLogin: 'lecturer1',
+                createdAt: '2026-12-01T12:00:00.000Z',
+              },
+            ],
+          },
+        ]),
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+
+    expect(screen.getByRole('dialog', { name: 'Przyznaj punkty' })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Historia punktów' })).toBeNull();
+    expect(screen.queryByText('Stary wpis')).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Liczba punktów'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Przyznaj' }));
+
+    expect(await screen.findByText('Przyznano 2 pkt studentowi s500001')).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Przyznaj punkty' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Historia punktów' })).toBeNull();
+    expect(screen.queryByText('Stary wpis')).toBeNull();
+    expect(screen.queryByText('Student: s500001 · Suma: 1 pkt')).toBeNull();
+
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('button', { name: historyButtonName('s500001', '3') })
+          .getAttribute('aria-busy'),
+      ).toBe('true'),
+    );
+
+    await act(async () => {
+      resolveSecond?.(
+        jsonResponse(200, [
+          {
+            studentId: 'id-1',
+            login: 's500001',
+            pointsTotal: 3,
+            transactions: [
+              {
+                id: 'tx-old',
+                amount: 1,
+                comment: 'Stary wpis',
+                awardedBy: group.lecturerId,
+                awardedByLogin: 'lecturer1',
+                createdAt: '2026-12-01T12:00:00.000Z',
+              },
+              {
+                id: 'tx-new',
+                amount: 2,
+                comment: 'Nowa nagroda',
+                awardedBy: group.lecturerId,
+                awardedByLogin: 'lecturer1',
+                createdAt: '2026-12-01T13:00:00.000Z',
+              },
+            ],
+          },
+        ]),
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+
+    const dialog = await screen.findByRole('dialog', { name: 'Historia punktów' });
+    expect(within(dialog).getByText('Nowa nagroda')).toBeTruthy();
+    expect(within(dialog).getByText('Stary wpis')).toBeTruthy();
+    expect(within(dialog).getByText('Student: s500001 · Suma: 3 pkt')).toBeTruthy();
+  });
+
+  it('keeps a deferred history view when points are awarded to a different student', async () => {
+    let resolveHistory: ((value: Response) => void) | undefined;
+    const awardUrl = `${STUDENTS_URL}/${student(1).id}/points`;
+    const routes = okGroup();
+    routes[`GET ${POINTS_URL}`] = [
+      () =>
+        new Promise<Response>((res) => {
+          resolveHistory = res;
+        }),
+    ];
+    routes[`POST ${awardUrl}`] = [
+      () =>
+        jsonResponse(201, {
+          id: 'tx-other',
+          studentId: student(1).id,
+          amount: 2,
+          comment: null,
+          awardedBy: group.lecturerId,
+          createdAt: '2026-12-01T13:00:00.000Z',
+          pointsTotal: 2,
+        }),
+    ];
+    const fetchMock = mockApi(routes);
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+
+    fireEvent.click(screen.getByRole('button', { name: historyButtonName('s500002') }));
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('button', { name: historyButtonName('s500002') })
+          .getAttribute('aria-busy'),
+      ).toBe('true'),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Przyznaj punkty studentowi s500001' }));
+    expect(await screen.findByRole('dialog', { name: 'Przyznaj punkty' })).toBeTruthy();
+
+    await act(async () => {
+      resolveHistory?.(
+        jsonResponse(200, [
+          {
+            studentId: 'id-2',
+            login: 's500002',
+            pointsTotal: 3,
+            transactions: [
+              {
+                id: 'tx-1',
+                amount: 3,
+                comment: 'Zadanie domowe',
+                awardedBy: group.lecturerId,
+                awardedByLogin: 'lecturer1',
+                createdAt: '2026-12-01T12:00:00.000Z',
+              },
+            ],
+          },
+        ]),
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+
+    fireEvent.change(screen.getByLabelText('Liczba punktów'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Przyznaj' }));
+
+    expect(await screen.findByText('Przyznano 2 pkt studentowi s500001')).toBeTruthy();
+    const dialog = await screen.findByRole('dialog', { name: 'Historia punktów' });
+    expect(within(dialog).getByText('Zadanie domowe')).toBeTruthy();
+    expect(within(dialog).getByText('Student: s500002 · Suma: 3 pkt')).toBeTruthy();
+    expect(fetchMock.mock.calls.filter((call) => String(call[0]) === POINTS_URL)).toHaveLength(1);
+  });
+
+  it('ignores a stale history response when another student is clicked', async () => {
+    let resolveFirst: ((value: Response) => void) | undefined;
+    let resolveSecond: ((value: Response) => void) | undefined;
+    const routes = okGroup();
+    routes[`GET ${POINTS_URL}`] = [
+      () =>
+        new Promise<Response>((res) => {
+          resolveFirst = res;
+        }),
+      () =>
+        new Promise<Response>((res) => {
+          resolveSecond = res;
+        }),
+    ];
+    mockApi(routes);
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+
+    fireEvent.click(screen.getByRole('button', { name: historyButtonName('s500001') }));
+    const firstButton = screen.getByRole('button', { name: historyButtonName('s500001') });
+    await waitFor(() => expect(firstButton.getAttribute('aria-busy')).toBe('true'));
+
+    fireEvent.click(screen.getByRole('button', { name: historyButtonName('s500002') }));
+    const secondButton = screen.getByRole('button', { name: historyButtonName('s500002') });
+    await waitFor(() => expect(secondButton.getAttribute('aria-busy')).toBe('true'));
+    expect(firstButton.getAttribute('aria-busy')).toBeNull();
+
+    await act(async () => {
+      resolveFirst?.(
+        jsonResponse(200, [
+          {
+            studentId: 'id-1',
+            login: 's500001',
+            pointsTotal: 1,
+            transactions: [
+              {
+                id: 'tx-stale',
+                amount: 1,
+                comment: 'Stary wpis',
+                awardedBy: group.lecturerId,
+                awardedByLogin: 'lecturer1',
+                createdAt: '2026-12-01T12:00:00.000Z',
+              },
+            ],
+          },
+        ]),
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('Stary wpis')).toBeNull();
+
+    resolveSecond?.(
+      jsonResponse(200, [
+        {
+          studentId: 'id-2',
+          login: 's500002',
+          pointsTotal: 3,
+          transactions: [
+            {
+              id: 'tx-fresh',
+              amount: 3,
+              comment: 'Nowy wpis',
+              awardedBy: group.lecturerId,
+              awardedByLogin: 'lecturer1',
+              createdAt: '2026-12-01T12:00:00.000Z',
+            },
+          ],
+        },
+      ]),
+    );
+
+    const dialog = await screen.findByRole('dialog', { name: 'Historia punktów' });
+    expect(within(dialog).getByText('Nowy wpis')).toBeTruthy();
+    expect(within(dialog).getByText('Student: s500002 · Suma: 3 pkt')).toBeTruthy();
+    expect(screen.queryByText('Stary wpis')).toBeNull();
   });
 });

@@ -45,13 +45,18 @@
 .award-points__value-wrap {
   position: relative;
   flex: 0 0 auto;
+  display: inline-block;
+  /* One ch per typed character, from 2 up to 9.5 (fits -9999,99). */
+  width: calc(min(max(var(--chars, 2), 2), 9.5) * 1ch);
+  font: 700 clamp(2rem, 7vw, 3rem) / 1.1 var(--font-family);
+  font-variant-numeric: tabular-nums;
 }
 
 .award-points__value {
   display: block;
   box-sizing: border-box;
-  /* '-9999,99' is 7.41ch at this font; +1ch breathing room each side. */
-  width: 9.5ch;
+  width: 100%;
+  min-width: 0;
   margin: 0;
   padding: 0 0 var(--space-1);
   border: 0;

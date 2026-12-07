@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { ApiError } from './client';
-import { awardPointsErrorMessage, groupErrorMessage } from './groups';
+import { awardPointsErrorMessage, groupErrorMessage, pointsHistoryErrorMessage } from './groups';
 
 describe('groupErrorMessage', () => {
   it('treats a malformed group id as an invalid group address', () => {
@@ -51,6 +51,26 @@ describe('awardPointsErrorMessage', () => {
     ).toBe('Brak połączenia z serwerem. Spróbuj ponownie później.');
     expect(awardPointsErrorMessage(new ApiError(500, 'Internal server error'))).toBe(
       'Nie udało się przyznać punktów. Spróbuj ponownie.',
+    );
+  });
+});
+
+describe('pointsHistoryErrorMessage', () => {
+  it('maps 400, 403, 404 and a network error to Polish messages', () => {
+    expect(pointsHistoryErrorMessage(new ApiError(400, 'id must be a valid UUID'))).toBe(
+      'Nieprawidłowy adres grupy.',
+    );
+    expect(pointsHistoryErrorMessage(new ApiError(403, 'Forbidden'))).toBe(
+      'Nie masz uprawnień do historii punktów w tej grupie.',
+    );
+    expect(pointsHistoryErrorMessage(new ApiError(404, 'Not found'))).toBe('Nie znaleziono grupy.');
+    expect(
+      pointsHistoryErrorMessage(
+        new ApiError(0, 'Brak połączenia z serwerem. Spróbuj ponownie później.'),
+      ),
+    ).toBe('Brak połączenia z serwerem. Spróbuj ponownie później.');
+    expect(pointsHistoryErrorMessage(new ApiError(500, 'Internal server error'))).toBe(
+      'Nie udało się wczytać historii punktów. Spróbuj ponownie.',
     );
   });
 });
