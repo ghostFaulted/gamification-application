@@ -303,6 +303,21 @@ export class GroupsService {
     };
   }
 
+  /**
+   * Removes a student from the group (the account and the awarded points stay in the
+   * database; see removeStudentFromGroup). 404 when the student is not a member, so a
+   * second identical call answers 404.
+   * GroupAccessGuard already checked ownership when used from the controller.
+   */
+  async removeStudent(actor: AuthUserPayload, groupId: string, studentId: string): Promise<void> {
+    await this.findOwnedOrAdminGroup(actor, groupId);
+
+    const removed = await this.repository.removeStudentFromGroup(groupId, studentId);
+    if (!removed) {
+      throw new NotFoundException('Student is not a member of this group');
+    }
+  }
+
   async createGroup(actor: AuthUserPayload, input: ValidatedCreateGroupInput): Promise<GroupDto> {
     const lecturerId = await this.resolveGroupOwner(actor, input.lecturerId);
 

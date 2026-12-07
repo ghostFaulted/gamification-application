@@ -392,6 +392,25 @@ export async function isStudentInGroup(
 }
 
 /**
+ * Removes one student from one group (deletes the group_students row only). The user account
+ * stays. The student's point_transactions in that group are kept: they have no foreign key to
+ * group_students, are hidden while the student is not a member (every points query joins
+ * group_students) and come back if the student is added to the group again.
+ * Returns false when the student was not in the group.
+ */
+export async function removeStudentFromGroup(
+  groupId: string,
+  studentId: string,
+  database: AppDatabase = db,
+): Promise<boolean> {
+  const rows = await database
+    .delete(groupStudents)
+    .where(and(eq(groupStudents.groupId, groupId), eq(groupStudents.studentId, studentId)))
+    .returning({ studentId: groupStudents.studentId });
+  return rows.length > 0;
+}
+
+/**
  * Inserts one point_transactions row and returns SUM(amount) for that student in the group
  * in the same DB transaction (never updates an earlier award).
  */
@@ -592,6 +611,7 @@ export abstract class GroupsRepository {
   abstract findGroupStudents(groupId: string): Promise<GroupStudentRecord[]>;
   abstract findGroupCatalog(filter?: FindGroupCatalogFilter): Promise<GroupCatalogRecord[]>;
   abstract isStudentInGroup(groupId: string, studentId: string): Promise<boolean>;
+  abstract removeStudentFromGroup(groupId: string, studentId: string): Promise<boolean>;
   abstract insertPointTransaction(
     data: InsertPointTransactionData,
   ): Promise<AwardPointsInsertResult>;
@@ -907,6 +927,10 @@ export class DrizzleGroupsRepository extends GroupsRepository {
 
   async isStudentInGroup(groupId: string, studentId: string): Promise<boolean> {
     return isStudentInGroup(groupId, studentId);
+  }
+
+  async removeStudentFromGroup(groupId: string, studentId: string): Promise<boolean> {
+    return removeStudentFromGroup(groupId, studentId);
   }
 
   async insertPointTransaction(data: InsertPointTransactionData): Promise<AwardPointsInsertResult> {

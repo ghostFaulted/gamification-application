@@ -346,6 +346,13 @@ class InMemoryGroupsRepository extends GroupsRepository {
     return (this.students.get(groupId) ?? []).some((student) => student.id === studentId);
   }
 
+  async removeStudentFromGroup(groupId: string, studentId: string): Promise<boolean> {
+    const members = this.students.get(groupId) ?? [];
+    const remaining = members.filter((student) => student.id !== studentId);
+    this.students.set(groupId, remaining);
+    return remaining.length < members.length;
+  }
+
   async insertPointTransaction(data: InsertPointTransactionData): Promise<AwardPointsInsertResult> {
     const row: PointTransactionRecord = {
       id: randomUUID(),
@@ -2345,6 +2352,150 @@ describe('Courses and Groups CRUD (e2e)', () => {
         .set('Cookie', cookieFor(STUDENT_1))
         .expect(200);
       expect(afterUnenroll.body.map((g: { groupId: string }) => g.groupId)).toEqual([groupB]);
+    });
+  });
+
+  describe('DELETE /api/groups/:id/students/:studentId (SCRUM-120)', () => {
+    const STUDENT_2_ID = '55555555-5555-4555-8555-555555555555';
+    const MISSING_ID = '99999999-9999-4999-8999-999999999999';
+
+    async function createGroupWithTwoStudents(): Promise<string> {
+      const courseRes = await request(app.getHttpServer())
+        .post('/api/courses')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send(coursePayload({ name: 'Wypisanie' }))
+        .expect(201);
+      const groupRes = await request(app.getHttpServer())
+        .post('/api/groups')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ courseId: courseRes.body.id, name: 'Grupa wypisań' })
+        .expect(201);
+      const groupId = groupRes.body.id as string;
+      const now = new Date('2026-12-01T10:00:00.000Z');
+      repository.users.set(STUDENT_2_ID, { id: STUDENT_2_ID, login: 's500998', role: 'student' });
+      repository.students.set(groupId, [
+        { id: STUDENT_1.id, login: STUDENT_1.login, assignedAt: now },
+        { id: STUDENT_2_ID, login: 's500998', assignedAt: now },
+      ]);
+      return groupId;
+    }
+
+    function removeAs(user: UserSummary | null, groupId: string, studentId: string) {
+      const req = request(app.getHttpServer()).delete(
+        `/api/groups/${groupId}/students/${studentId}`,
+      );
+      return user ? req.set('Cookie', cookieFor(user)) : req;
+    }
+
+    it('removes only that student: 204, account and other members stay', async () => {
+      const groupId = await createGroupWithTwoStudents();
+
+      const res = await removeAs(LECTURER_1, groupId, STUDENT_1.id).expect(204);
+      expect(res.body).toEqual({});
+
+      const students = await request(app.getHttpServer())
+        .get(`/api/groups/${groupId}/students`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(200);
+      expect(students.body.map((student: { id: string }) => student.id)).toEqual([STUDENT_2_ID]);
+      expect(repository.users.has(STUDENT_1.id)).toBe(true);
+      expect(repository.groups.has(groupId)).toBe(true);
+    });
+
+    it('lets an admin remove a student from any group', async () => {
+      const groupId = await createGroupWithTwoStudents();
+
+      await removeAs(ADMIN_1, groupId, STUDENT_1.id).expect(204);
+
+      expect(await repository.isStudentInGroup(groupId, STUDENT_1.id)).toBe(false);
+    });
+
+    it('rejects anonymous (401), students (403) and a lecturer who does not own the group (403)', async () => {
+      const groupId = await createGroupWithTwoStudents();
+
+      await removeAs(null, groupId, STUDENT_1.id).expect(401);
+      await removeAs(STUDENT_1, groupId, STUDENT_1.id).expect(403);
+      await removeAs(LECTURER_2, groupId, STUDENT_1.id).expect(403);
+
+      expect(await repository.isStudentInGroup(groupId, STUDENT_1.id)).toBe(true);
+    });
+
+    it('returns 404 for an unknown group, a student outside the group and a staff account', async () => {
+      const groupId = await createGroupWithTwoStudents();
+
+      await removeAs(LECTURER_1, MISSING_ID, STUDENT_1.id).expect(404);
+      await removeAs(LECTURER_1, groupId, MISSING_ID).expect(404);
+      await removeAs(LECTURER_1, groupId, LECTURER_1.id).expect(404);
+
+      expect(repository.students.get(groupId)).toHaveLength(2);
+    });
+
+    it('returns 400 for malformed ids', async () => {
+      const groupId = await createGroupWithTwoStudents();
+
+      await removeAs(LECTURER_1, 'not-a-uuid', STUDENT_1.id).expect(400);
+      await removeAs(LECTURER_1, groupId, 'not-a-uuid').expect(400);
+
+      expect(repository.students.get(groupId)).toHaveLength(2);
+    });
+
+    it('answers 404 on a second delete of the same student', async () => {
+      const groupId = await createGroupWithTwoStudents();
+
+      await removeAs(LECTURER_1, groupId, STUDENT_1.id).expect(204);
+      await removeAs(LECTURER_1, groupId, STUDENT_1.id).expect(404);
+
+      expect(repository.students.get(groupId)).toHaveLength(1);
+    });
+
+    it('hides the group from GET /api/student/points and keeps the awarded points for a later re-enrolment', async () => {
+      const groupId = await createGroupWithTwoStudents();
+      await request(app.getHttpServer())
+        .post(`/api/groups/${groupId}/students/${STUDENT_1.id}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ amount: 3, comment: 'Kolokwium' })
+        .expect(201);
+      await request(app.getHttpServer())
+        .post(`/api/groups/${groupId}/students/${STUDENT_2_ID}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ amount: 2 })
+        .expect(201);
+
+      const before = await request(app.getHttpServer())
+        .get('/api/student/points')
+        .set('Cookie', cookieFor(STUDENT_1))
+        .expect(200);
+      expect(before.body).toHaveLength(1);
+      expect(before.body[0].pointsTotal).toBe(3);
+
+      await removeAs(LECTURER_1, groupId, STUDENT_1.id).expect(204);
+
+      const after = await request(app.getHttpServer())
+        .get('/api/student/points')
+        .set('Cookie', cookieFor(STUDENT_1))
+        .expect(200);
+      expect(after.body).toEqual([]);
+
+      // The lecturer's view no longer lists the student either; the other member is untouched.
+      const groupPoints = await request(app.getHttpServer())
+        .get(`/api/groups/${groupId}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(200);
+      expect(groupPoints.body).toEqual([
+        expect.objectContaining({ studentId: STUDENT_2_ID, pointsTotal: 2 }),
+      ]);
+
+      // Transactions are kept (no FK to group_students), so re-adding the student restores them.
+      expect(repository.pointTransactions).toHaveLength(2);
+      repository.students.set(groupId, [
+        ...(repository.students.get(groupId) ?? []),
+        { id: STUDENT_1.id, login: STUDENT_1.login, assignedAt: new Date() },
+      ]);
+      const restored = await request(app.getHttpServer())
+        .get('/api/student/points')
+        .set('Cookie', cookieFor(STUDENT_1))
+        .expect(200);
+      expect(restored.body[0].pointsTotal).toBe(3);
     });
   });
 });
