@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import type { CourseDto, GroupDto } from '@gamification/shared';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { GroupCatalogItemDto } from '@gamification/shared';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { GroupFormPage } from './GroupFormPage';
 import { jsonResponse, mockApi } from '../test/api';
+import { polyfillDialog } from '../test/dialog';
 
 const COURSE_A: CourseDto = {
   id: '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
@@ -45,12 +47,53 @@ const group: GroupDto = {
   updatedAt: '2026-11-18T10:00:00.000Z',
 };
 
+const CATALOG_A = `GET /api/groups/catalog?courseId=${COURSE_A.id}`;
+
+const catalogGroups: GroupCatalogItemDto[] = [
+  {
+    id: 'g1',
+    courseId: COURSE_A.id,
+    courseName: COURSE_A.name,
+    courseCode: COURSE_A.code,
+    name: 'Grupa 1',
+    semester: 'zimowy 2026/2027',
+    lecturerLogin: 'lecturer1',
+  },
+  {
+    id: 'g2',
+    courseId: COURSE_A.id,
+    courseName: COURSE_A.name,
+    courseCode: COURSE_A.code,
+    name: 'Grupa 2',
+    semester: null,
+    lecturerLogin: 'lecturer2',
+  },
+];
+
+/** Stands in for the group list and shows the toast passed in the location state. */
+function ListProbe() {
+  const state = useLocation().state as { toast?: string } | null;
+  return (
+    <>
+      <p>Lista grup</p>
+      <p data-testid="toast">{state?.toast ?? ''}</p>
+    </>
+  );
+}
+
+function chooseCourse(query: string, optionName: RegExp) {
+  fireEvent.change(screen.getByRole('combobox', { name: 'Przedmiot' }), {
+    target: { value: query },
+  });
+  fireEvent.click(screen.getByRole('option', { name: optionName }));
+}
+
 function renderCreate() {
   return render(
     <MemoryRouter initialEntries={['/lecturer/groups/new']}>
       <Routes>
         <Route path="/lecturer/groups/new" element={<GroupFormPage mode="create" />} />
-        <Route path="/lecturer" element={<p>Lista grup</p>} />
+        <Route path="/lecturer" element={<ListProbe />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -61,11 +104,15 @@ function renderEdit() {
     <MemoryRouter initialEntries={[`/lecturer/groups/${GROUP_ID}/edit`]}>
       <Routes>
         <Route path="/lecturer/groups/:groupId/edit" element={<GroupFormPage mode="edit" />} />
-        <Route path="/lecturer" element={<p>Lista grup</p>} />
+        <Route path="/lecturer" element={<ListProbe />} />
       </Routes>
     </MemoryRouter>,
   );
 }
+
+beforeAll(() => {
+  polyfillDialog();
+});
 
 afterEach(() => {
   cleanup();
@@ -92,6 +139,7 @@ describe('GroupFormPage', () => {
   it('shows a field error when the group name is already used in the course (409)', async () => {
     const fetchMock = mockApi({
       'GET /api/courses': [() => jsonResponse(200, [COURSE_A, COURSE_B])],
+      [CATALOG_A]: [() => jsonResponse(200, catalogGroups)],
       'POST /api/groups': [
         () =>
           jsonResponse(409, { statusCode: 409, message: 'A group with this name already exists' }),
@@ -100,8 +148,12 @@ describe('GroupFormPage', () => {
     renderCreate();
     await screen.findByRole('heading', { name: 'Nowa grupa' });
 
-    fireEvent.change(screen.getByLabelText('Przedmiot'), { target: { value: COURSE_A.id } });
+    chooseCourse('PO', /Programowanie obiektowe/);
     fireEvent.change(screen.getByLabelText('Nazwa grupy'), { target: { value: 'Grupa 1' } });
+    // Non-blocking: the warning does not stop the request, the server answers 409.
+    expect(
+      await screen.findByText('W tym przedmiocie istnieje już grupa o tej nazwie.'),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Utwórz grupę' }));
 
     expect(
@@ -150,5 +202,146 @@ describe('GroupFormPage', () => {
         ([url, init]) => url === `/api/groups/${GROUP_ID}` && init?.method === 'PATCH',
       ),
     ).toBe(false);
+  });
+
+  it('searches courses by name or code and shows an empty result', async () => {
+    mockApi({ 'GET /api/courses': [() => jsonResponse(200, [COURSE_A, COURSE_B])] });
+    renderCreate();
+    const combobox = await screen.findByRole('combobox', { name: 'Przedmiot' });
+
+    fireEvent.change(combobox, { target: { value: 'po' } });
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Programowanie obiektowe (PO)2026/27 · zimowy · I stopnia (inżynierskie), stacjonarne',
+    ]);
+    fireEvent.change(combobox, { target: { value: 'algo' } });
+    expect(screen.getByRole('option', { name: /Algorytmy/ })).toBeTruthy();
+    fireEvent.change(combobox, { target: { value: 'chemia' } });
+    expect(screen.getByText('Brak pasujących przedmiotów')).toBeTruthy();
+  });
+
+  it('lists the groups of the chosen course and suggests the next name', async () => {
+    const fetchMock = mockApi({
+      'GET /api/courses': [() => jsonResponse(200, [COURSE_A, COURSE_B])],
+      [CATALOG_A]: [() => jsonResponse(200, catalogGroups)],
+    });
+    renderCreate();
+    await screen.findByRole('heading', { name: 'Nowa grupa' });
+
+    chooseCourse('Prog', /Programowanie obiektowe/);
+    expect((screen.getByRole('combobox', { name: 'Przedmiot' }) as HTMLInputElement).value).toBe(
+      'Programowanie obiektowe (PO)',
+    );
+    const list = await screen.findByRole('list', { name: 'Istniejące grupy' });
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Grupa 1lecturer1 · zimowy 2026/2027', 'Grupa 2lecturer2']);
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/groups/catalog?courseId=${COURSE_A.id}`,
+      expect.anything(),
+    );
+
+    expect(screen.getByText('Propozycja:').textContent).toBe('Propozycja: Grupa 3');
+    fireEvent.click(screen.getByRole('button', { name: 'Użyj nazwy Grupa 3' }));
+    expect((screen.getByLabelText('Nazwa grupy') as HTMLInputElement).value).toBe('Grupa 3');
+    expect(screen.queryByRole('button', { name: 'Użyj nazwy Grupa 3' })).toBeNull();
+  });
+
+  it('shows an empty course and a failed group list without blocking the form', async () => {
+    mockApi({
+      'GET /api/courses': [() => jsonResponse(200, [COURSE_A, COURSE_B])],
+      [`GET /api/groups/catalog?courseId=${COURSE_B.id}`]: [
+        () => jsonResponse(500, { message: 'Internal' }),
+        () => jsonResponse(200, []),
+      ],
+    });
+    renderCreate();
+    await screen.findByRole('heading', { name: 'Nowa grupa' });
+
+    chooseCourse('Alg', /Algorytmy/);
+    expect(await screen.findByText('Nie udało się pobrać grup tego przedmiotu.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Spróbuj ponownie' }));
+    expect(await screen.findByText('W tym przedmiocie nie ma jeszcze grup.')).toBeTruthy();
+    expect(screen.getByText('Propozycja:').textContent).toBe('Propozycja: Grupa 1');
+  });
+
+  it('creates a course in the modal and selects it', async () => {
+    const created: CourseDto = {
+      ...COURSE_B,
+      id: 'cccccccc-dddd-4eee-8fff-000000000000',
+      name: 'Sieci komputerowe',
+      code: 'SK',
+      groupCount: 0,
+    };
+    mockApi({
+      'GET /api/courses': [() => jsonResponse(200, [])],
+      'POST /api/courses': [() => jsonResponse(201, created)],
+      [`GET /api/groups/catalog?courseId=${created.id}`]: [() => jsonResponse(200, [])],
+    });
+    renderCreate();
+
+    // No dead end without courses: the form stays and offers creating one.
+    expect(
+      await screen.findByText(
+        'Nie ma jeszcze żadnego przedmiotu. Utwórz pierwszy przyciskiem „Utwórz przedmiot”.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Utwórz grupę' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Utwórz przedmiot' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Nazwa przedmiotu'), {
+      target: { value: 'Sieci komputerowe' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Kod (opcjonalnie)'), {
+      target: { value: 'SK' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Dodaj przedmiot' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect((screen.getByRole('combobox', { name: 'Przedmiot' }) as HTMLInputElement).value).toBe(
+      'Sieci komputerowe (SK)',
+    );
+    expect(await screen.findByText('W tym przedmiocie nie ma jeszcze grup.')).toBeTruthy();
+  });
+
+  it('goes to the group list with a toast after creating a group', async () => {
+    const fetchMock = mockApi({
+      'GET /api/courses': [() => jsonResponse(200, [COURSE_A])],
+      [CATALOG_A]: [() => jsonResponse(200, catalogGroups)],
+      'POST /api/groups': [() => jsonResponse(201, { ...group, name: 'Grupa 3' })],
+    });
+    renderCreate();
+
+    // A single course is preselected.
+    expect(await screen.findByRole('list', { name: 'Istniejące grupy' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Użyj nazwy Grupa 3' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Utwórz grupę' }));
+
+    expect(await screen.findByText('Lista grup')).toBeTruthy();
+    expect(screen.getByTestId('toast').textContent).toBe('Utworzono grupę „Grupa 3”.');
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({
+      name: 'Grupa 3',
+      semester: null,
+      description: null,
+      courseId: COURSE_A.id,
+    });
+  });
+
+  it('goes to the group list with a toast after editing a group', async () => {
+    mockApi({
+      [`GET /api/groups/${GROUP_ID}`]: [() => jsonResponse(200, group)],
+      [`PATCH /api/groups/${GROUP_ID}`]: [() => jsonResponse(200, { ...group, name: 'Nowa' })],
+    });
+    renderEdit();
+    await screen.findByRole('heading', { name: 'Edycja grupy' });
+
+    fireEvent.change(screen.getByLabelText('Nazwa grupy'), { target: { value: 'Nowa' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Zapisz zmiany' }));
+
+    expect(await screen.findByText('Lista grup')).toBeTruthy();
+    expect(screen.getByTestId('toast').textContent).toBe('Zapisano zmiany w grupie „Nowa”.');
   });
 });

@@ -74,3 +74,102 @@
     animation: none;
   }
 }
+
+.group-form__course-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.group-form__course-row > .ui-combobox {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+/* Lines the button up with the input below the field label. */
+.group-form__new-course {
+  margin-top: calc(1.25rem + 6px);
+}
+
+.group-form__option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.group-form__option-details {
+  font: var(--font-caption);
+  color: var(--color-text-muted);
+}
+
+.group-form__existing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-subtle);
+}
+
+.group-form__existing-title {
+  margin: 0;
+  font: var(--font-label-s);
+  color: var(--color-text);
+}
+
+.group-form__existing-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font: var(--font-body-s);
+  color: var(--color-text-muted);
+}
+
+.group-form__existing-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.group-form__existing-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.group-form__existing-item {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font: var(--font-body-s);
+}
+
+.group-form__existing-name {
+  color: var(--color-text);
+}
+
+.group-form__existing-meta {
+  color: var(--color-text-muted);
+}
+
+.group-form__name-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: calc(-1 * var(--space-2));
+  font: var(--font-body-s);
+  color: var(--color-text-muted);
+}
+
+.group-form .group-form__use-name {
+  min-height: 0;
+  padding: var(--space-1) var(--space-3);
+}

@@ -1,0 +1,37 @@
+.course-form {
+  width: min(36rem, calc(100vw - 2 * var(--space-6)));
+  max-height: calc(100vh - 2 * var(--space-6));
+  overflow-y: auto;
+}
+
+.course-form .ui-dialog__body {
+  color: var(--color-text);
+}
+
+.course-form__fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.course-form__row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+@media (max-width: 32rem) {
+  .course-form__row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.course-form__textarea {
+  resize: vertical;
+  min-height: 4.5rem;
+  font-family: inherit;
+}
+
+.course-form__error {
+  margin-top: var(--space-4);
+}

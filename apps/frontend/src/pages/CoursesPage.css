@@ -1,0 +1,182 @@
+.courses {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: 70rem;
+  margin: 0 auto;
+  padding: 2.5rem var(--space-6);
+}
+
+.courses__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+/* Same toast as on the group list (top-right corner, under the app header). */
+.courses__toast {
+  position: fixed;
+  top: 76px;
+  right: var(--space-6);
+  z-index: 10;
+  max-width: min(26rem, calc(100vw - 2 * var(--space-6)));
+  box-shadow: var(--shadow-card);
+}
+
+.courses__title {
+  margin: 0;
+  font: var(--font-h1);
+  color: var(--color-text);
+}
+
+.courses__subtitle {
+  margin: var(--space-1) 0 0;
+  font: var(--font-body-s);
+  color: var(--color-text-muted);
+}
+
+.courses__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.courses__loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-8) 0;
+  font: var(--font-body-s);
+  color: var(--color-text-muted);
+}
+
+.courses__spinner {
+  color: var(--color-brand);
+  animation: courses-spin 0.7s linear infinite;
+}
+
+.courses__error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.courses__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-8) var(--space-6);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  text-align: center;
+}
+
+.courses__empty-title {
+  margin: 0;
+  font: var(--font-h3);
+  color: var(--color-text);
+}
+
+.courses__empty-text {
+  margin: 0;
+  font: var(--font-body-s);
+  color: var(--color-text-muted);
+}
+
+.courses-table__wrap {
+  overflow-x: auto;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.courses-table {
+  width: 100%;
+  border-collapse: collapse;
+  font: var(--font-body-s);
+  color: var(--color-text);
+}
+
+.courses-table th,
+.courses-table td {
+  padding: 10px var(--space-3);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.courses-table td {
+  border-top: 1px solid var(--color-divider);
+}
+
+.courses-table th {
+  background: var(--color-bg-subtle);
+  font: var(--font-label-s);
+  color: var(--color-text-muted);
+}
+
+.courses-table__name {
+  display: block;
+  font-weight: var(--font-weight-semibold);
+}
+
+.courses-table__description {
+  display: block;
+  margin-top: 2px;
+  font: var(--font-caption);
+  color: var(--color-text-muted);
+}
+
+.courses-table__code {
+  white-space: nowrap;
+}
+
+.courses-table th.courses-table__count,
+.courses-table td.courses-table__count {
+  width: 4rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.courses-table__actions {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.courses-table__buttons {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
+
+.courses-table .courses-table__button {
+  min-height: 0;
+  padding: var(--space-1) var(--space-3);
+}
+
+.courses-table__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@keyframes courses-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .courses__spinner {
+    animation: none;
+  }
+}
