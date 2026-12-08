@@ -1246,4 +1246,55 @@ describe('GroupDetailsPage remove student', () => {
     expect(screen.getByRole('heading', { name: 'Lista studentów (2)' })).toBeTruthy();
     expect(screen.getByText('s500001')).toBeTruthy();
   });
+  it('keeps students added by an import when a removal completes during the post-import refresh', async () => {
+    let resolveStudents: ((value: Response) => void) | undefined;
+    let resolveGroup: ((value: Response) => void) | undefined;
+    const routes = okGroup([student(1)]);
+    routes[`GET ${GROUP_URL}`] = [
+      () => jsonResponse(200, { ...group, studentCount: 1 }),
+      () =>
+        new Promise<Response>((res) => {
+          resolveGroup = res;
+        }),
+    ];
+    routes[`GET ${STUDENTS_URL}`] = [
+      () => jsonResponse(200, [student(1)]),
+      () =>
+        new Promise<Response>((res) => {
+          resolveStudents = res;
+        }),
+    ];
+    routes[`POST ${IMPORT_URL}`] = [() => jsonResponse(200, report)];
+    routes[`DELETE ${REMOVE_URL_1}`] = [() => new Response(null, { status: 204 })];
+    mockApi(routes);
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (1)' });
+
+    // The import adds s500003; the list refresh that follows stays in flight.
+    chooseFile(new File(['login\ns500003\n'], 'grupa.csv', { type: 'text/csv' }));
+    await waitFor(() => expect(resolveStudents).toBeDefined());
+
+    // Meanwhile s500001 is removed.
+    fireEvent.click(screen.getByRole('button', { name: 'Wypisz studenta s500001' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Wypisz studenta' })).getByRole('button', {
+        name: 'Wypisz',
+      }),
+    );
+    expect(await screen.findByRole('heading', { name: 'Lista studentów (0)' })).toBeTruthy();
+
+    // The refresh response still lists s500001 (read before the removal) plus the imported s500003.
+    await act(async () => {
+      resolveGroup?.(jsonResponse(200, { ...group, studentCount: 2 }));
+      resolveStudents?.(jsonResponse(200, [student(1), student(3)]));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Lista studentów (1)' })).toBeTruthy();
+    expect(screen.getByText('s500003')).toBeTruthy();
+    expect(screen.queryByText('s500001')).toBeNull();
+    expect(screen.queryByText('Brak studentów w grupie')).toBeNull();
+  });
 });

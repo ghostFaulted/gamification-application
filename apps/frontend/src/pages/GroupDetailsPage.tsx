@@ -73,6 +73,8 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
   const navigate = useNavigate();
   const fileInput = useRef<HTMLInputElement>(null);
   const refreshAbort = useRef<AbortController | null>(null);
+  // Students confirmed removed on this page; filtered out of list responses that were already in flight.
+  const removedStudentIds = useRef(new Set<string>());
   const historyAbort = useRef<AbortController | null>(null);
   const historyRequestId = useRef(0);
   // Same list path for lecturers and admins; ROLE_HOME.admin is a placeholder, not the list.
@@ -80,12 +82,16 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
 
   useEffect(() => {
     refreshAbort.current?.abort();
+    removedStudentIds.current.clear();
     const controller = new AbortController();
     Promise.all([
       fetchGroup(groupId, controller.signal),
       fetchGroupStudents(groupId, controller.signal),
     ])
-      .then(([group, students]) => setState({ status: 'ready', group, students }))
+      .then(([group, fetched]) => {
+        const students = withoutRemovedStudents(fetched, removedStudentIds.current);
+        setState({ status: 'ready', group: withStudentCount(group, students.length), students });
+      })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         setState({ status: 'error', error: toGroupLoadError(error) });
@@ -110,16 +116,19 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
 
   async function refreshStudents() {
     refreshAbort.current?.abort();
+    // A refresh started now is sent after every confirmed removal, so the server list is current.
+    removedStudentIds.current.clear();
     const controller = new AbortController();
     refreshAbort.current = controller;
     setIsRefreshing(true);
     try {
-      const [group, students] = await Promise.all([
+      const [group, fetched] = await Promise.all([
         fetchGroup(groupId, controller.signal),
         fetchGroupStudents(groupId, controller.signal),
       ]);
       if (controller.signal.aborted) return;
-      setState({ status: 'ready', group, students });
+      const students = withoutRemovedStudents(fetched, removedStudentIds.current);
+      setState({ status: 'ready', group: withStudentCount(group, students.length), students });
       setRefreshError(false);
     } catch {
       if (controller.signal.aborted) return;
@@ -218,7 +227,7 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
     student: Pick<GroupStudentDto, 'id' | 'login'>,
     alreadyRemoved = false,
   ) {
-    refreshAbort.current?.abort();
+    removedStudentIds.current.add(student.id);
     setState((current) => {
       if (current.status !== 'ready') return current;
       const students = current.students.filter((item) => item.id !== student.id);
@@ -228,7 +237,6 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
         students,
       };
     });
-    setIsRefreshing(false);
     setRemoveTarget(null);
     if (historyTarget?.student.id === student.id || historyLoadingId === student.id) {
       historyAbort.current?.abort();
@@ -488,4 +496,18 @@ function GroupStudentsPanel({
       )}
     </section>
   );
+}
+
+/** Drops students whose removal from the group was confirmed while this response was in flight. */
+function withoutRemovedStudents(
+  students: GroupStudentDto[],
+  removedIds: ReadonlySet<string>,
+): GroupStudentDto[] {
+  return removedIds.size === 0
+    ? students
+    : students.filter((student) => !removedIds.has(student.id));
+}
+
+function withStudentCount(group: GroupDto, studentCount: number): GroupDto {
+  return group.studentCount === studentCount ? group : { ...group, studentCount };
 }
