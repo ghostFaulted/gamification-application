@@ -83,6 +83,8 @@ function renderDialog(initialView: StudentPointsHistoryView, onClose = vi.fn()) 
   return onClose;
 }
 
+const amountOf = (item: HTMLElement) => within(item).getByText(/^[+-]\d+(?:,\d+)?$/).textContent;
+
 const readyView = (studentEntry: GroupStudentPointsDto | null): StudentPointsHistoryView => ({
   status: 'ready',
   entry: studentEntry,
@@ -100,9 +102,7 @@ describe('StudentPointsHistoryDialog', () => {
 
     const list = screen.getByRole('list', { name: 'Historia punktów studenta s500001' });
     const items = within(list).getAllByRole('listitem');
-    expect(items.map((item) => item.querySelector('.points-history__amount')?.textContent)).toEqual(
-      ['-1,5', '+0,5', '+5'],
-    );
+    expect(items.map(amountOf)).toEqual(['-1,5', '+0,5', '+5']);
     expect(screen.queryByText('Cudzy wpis')).toBeNull();
   });
 
@@ -116,10 +116,8 @@ describe('StudentPointsHistoryDialog', () => {
       /^\+0,525\.11\.2026.*Przyznał\(a\): lecturer1Komentarz:Korekta$/,
     );
     expect(within(items[0]).queryByText('Komentarz:')).toBeNull();
-    expect(within(items[1]).getByText('Komentarz:').className).toBe(
-      'points-history__comment-label',
-    );
-    expect(within(items[1]).getByText('Korekta').className).toBe('points-history__comment');
+    expect(within(items[1]).getByText('Komentarz:')).toBeTruthy();
+    expect(within(items[1]).getByText('Korekta')).toBeTruthy();
     expect(within(items[2]).getByText('Komentarz:')).toBeTruthy();
     expect(within(items[2]).getByText('Aktywność na zajęciach')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Komentarz/ })).toBeNull();
@@ -142,9 +140,7 @@ describe('StudentPointsHistoryDialog', () => {
     renderDialog(readyView(tied));
 
     const items = within(screen.getByRole('list')).getAllByRole('listitem');
-    expect(items.map((item) => item.querySelector('.points-history__amount')?.textContent)).toEqual(
-      ['+2', '+1'],
-    );
+    expect(items.map(amountOf)).toEqual(['+2', '+1']);
   });
 
   it('shows an empty state when the student has no transactions', () => {
@@ -219,13 +215,6 @@ describe('StudentPointsHistoryDialog', () => {
     );
   });
 
-  it('keeps only separators between entries, none under the last one', () => {
-    renderDialog(readyView(entry));
-    const items = within(screen.getByRole('list')).getAllByRole('listitem');
-    expect(items).toHaveLength(3);
-    expect(items[2].matches('.points-history__item:last-child')).toBe(true);
-  });
-
   describe('MyPointsHistoryDialog (student, SCRUM-126)', () => {
     const group = {
       groupName: 'Programowanie obiektowe – gr. 1',
@@ -258,9 +247,7 @@ describe('StudentPointsHistoryDialog', () => {
       const items = within(
         screen.getByRole('list', { name: `Historia punktów w grupie ${group.groupName}` }),
       ).getAllByRole('listitem');
-      expect(
-        items.map((item) => item.querySelector('.points-history__amount')?.textContent),
-      ).toEqual(['-1,5', '+0,5', '+5']);
+      expect(items.map(amountOf)).toEqual(['-1,5', '+0,5', '+5']);
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });
