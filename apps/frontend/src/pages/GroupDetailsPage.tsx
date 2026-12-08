@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type Ref } from 'react';
 import type { AwardPointsResponse, GroupDto, GroupStudentDto } from '@gamification/shared';
 import { Link, useNavigate } from 'react-router';
 import {
@@ -11,6 +11,7 @@ import {
 } from '../api/groups';
 import { AwardPointsDialog } from '../components/AwardPointsDialog';
 import { DeleteGroupDialog } from '../components/DeleteGroupDialog';
+import { DeleteStudentDialog } from '../components/DeleteStudentDialog';
 import { ImportError, validateCsvFile } from '../api/users';
 import { GroupStudentsTable } from '../components/GroupStudentsTable';
 import {
@@ -38,7 +39,7 @@ type LoadState =
 type ImportState =
   { status: 'idle' } | { status: 'uploading' } | { status: 'error'; message: string };
 
-type ImportToast = { message: string; type: 'success' | 'error' };
+type ImportToast = { message: string; type: 'success' | 'error' | 'info' };
 
 /** How long the "Zaimportowano…" toast stays on screen. */
 const TOAST_MS = 6000;
@@ -56,6 +57,9 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
   const [refreshError, setRefreshError] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<GroupStudentDto | null>(null);
+  const studentsTitle = useRef<HTMLHeadingElement>(null);
+  const focusTitleAfterRemoval = useRef(false);
   const [awardTarget, setAwardTarget] = useState<{
     student: GroupStudentDto;
     amountText: string;
@@ -197,6 +201,57 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
     }
   }
 
+  function openRemoveDialog(student: GroupStudentDto) {
+    // Drop a history request or deferred history view, so it cannot open over the confirmation
+    // or pop up after it is cancelled.
+    if (historyLoadingId !== null || historyTarget !== null) {
+      historyAbort.current?.abort();
+      historyRequestId.current += 1;
+      historyAbort.current = null;
+      setHistoryLoadingId(null);
+      setHistoryTarget(null);
+    }
+    setRemoveTarget(student);
+  }
+
+  function handleStudentRemoved(
+    student: Pick<GroupStudentDto, 'id' | 'login'>,
+    alreadyRemoved = false,
+  ) {
+    refreshAbort.current?.abort();
+    setState((current) => {
+      if (current.status !== 'ready') return current;
+      const students = current.students.filter((item) => item.id !== student.id);
+      return {
+        ...current,
+        group: { ...current.group, studentCount: students.length },
+        students,
+      };
+    });
+    setIsRefreshing(false);
+    setRemoveTarget(null);
+    if (historyTarget?.student.id === student.id || historyLoadingId === student.id) {
+      historyAbort.current?.abort();
+      historyRequestId.current += 1;
+      historyAbort.current = null;
+      setHistoryLoadingId(null);
+      setHistoryTarget(null);
+    }
+    setToast(
+      alreadyRemoved
+        ? { type: 'info', message: `Student ${student.login} nie należał już do tej grupy.` }
+        : { type: 'success', message: `Wypisano studenta ${student.login} z grupy.` },
+    );
+    // The row button that opened the dialog is gone; focus the list heading once the dialog unmounts.
+    focusTitleAfterRemoval.current = true;
+  }
+
+  useEffect(() => {
+    if (removeTarget || !focusTitleAfterRemoval.current) return;
+    focusTitleAfterRemoval.current = false;
+    studentsTitle.current?.focus();
+  }, [removeTarget]);
+
   function handleAwarded(result: AwardPointsResponse) {
     const awardedStudent = awardTarget?.student;
     const login = awardedStudent?.login ?? '';
@@ -326,7 +381,18 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
             onAwarded={applyAwardResult}
             onAwardError={(message) => setToast({ type: 'error', message })}
             externalAward={externalAward}
+            onRemove={openRemoveDialog}
+            titleRef={studentsTitle}
           />
+
+          {removeTarget && (
+            <DeleteStudentDialog
+              groupId={state.group.id}
+              student={removeTarget}
+              onCancel={() => setRemoveTarget(null)}
+              onRemoved={handleStudentRemoved}
+            />
+          )}
 
           {deleteOpen && (
             <DeleteGroupDialog
@@ -352,7 +418,7 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
             />
           )}
 
-          {historyTarget && !awardTarget && (
+          {historyTarget && !awardTarget && !removeTarget && (
             <StudentPointsHistoryDialog
               groupId={state.group.id}
               student={historyTarget.student}
@@ -375,6 +441,8 @@ function GroupStudentsPanel({
   onAwarded,
   onAwardError,
   externalAward,
+  onRemove,
+  titleRef,
 }: {
   groupId: string;
   students: readonly GroupStudentDto[];
@@ -384,10 +452,17 @@ function GroupStudentsPanel({
   onAwarded: (result: AwardPointsResponse) => void;
   onAwardError: (message: string) => void;
   externalAward?: AwardPointsResponse | null;
+  onRemove: (student: GroupStudentDto) => void;
+  titleRef?: Ref<HTMLHeadingElement>;
 }) {
   return (
     <section className="group-view__panel" aria-labelledby="group-students-title">
-      <h2 id="group-students-title" className="group-view__panel-title">
+      <h2
+        id="group-students-title"
+        ref={titleRef}
+        tabIndex={-1}
+        className="group-view__panel-title"
+      >
         Lista studentów ({students.length})
       </h2>
       {students.length === 0 ? (
@@ -408,6 +483,7 @@ function GroupStudentsPanel({
           onAwarded={onAwarded}
           onAwardError={onAwardError}
           externalAward={externalAward}
+          onRemove={onRemove}
         />
       )}
     </section>

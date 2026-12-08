@@ -55,12 +55,14 @@ function Harness({
   historyLoadingId = null,
   onAwardError = vi.fn(),
   externalAward = null,
+  onRemove = vi.fn(),
 }: {
   onAward?: (student: GroupStudentDto, amountText: string) => void;
   onShowHistory?: (student: GroupStudentDto) => void;
   historyLoadingId?: string | null;
   onAwardError?: (message: string) => void;
   externalAward?: AwardPointsResponse | null;
+  onRemove?: (student: GroupStudentDto) => void;
 }) {
   const [students, setStudents] = useState([student1, student2]);
   return (
@@ -81,6 +83,7 @@ function Harness({
       }
       onAwardError={onAwardError}
       externalAward={externalAward}
+      onRemove={onRemove}
     />
   );
 }
@@ -527,5 +530,28 @@ describe('GroupStudentsTable error popover placement', () => {
     fireEvent.resize(window);
     expect(message.style.top).toBe('144px');
     expect(message.style.left).toBe('848px');
+  });
+});
+
+describe('GroupStudentsTable remove action', () => {
+  it('renders a "Wypisz" button with the student login in each actions cell', () => {
+    mockApi({});
+    render(<Harness />);
+
+    for (const login of ['s500001', 's500002']) {
+      const button = screen.getByRole('button', { name: `Wypisz studenta ${login}` });
+      expect(button.textContent).toBe('Wypisz');
+      expect(button.closest('td')?.className).toContain('students-table__actions');
+    }
+  });
+
+  it('calls onRemove with the student of the clicked row', () => {
+    mockApi({});
+    const onRemove = vi.fn();
+    render(<Harness onRemove={onRemove} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Wypisz studenta s500002' }));
+    expect(onRemove).toHaveBeenCalledTimes(1);
+    expect(onRemove).toHaveBeenCalledWith(student2);
   });
 });
