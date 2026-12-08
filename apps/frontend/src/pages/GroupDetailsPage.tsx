@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type Ref } from 'react';
 import type { AwardPointsResponse, GroupDto, GroupStudentDto } from '@gamification/shared';
 import { Link, useNavigate } from 'react-router';
 import {
@@ -11,6 +11,7 @@ import {
 } from '../api/groups';
 import { AwardPointsDialog } from '../components/AwardPointsDialog';
 import { DeleteGroupDialog } from '../components/DeleteGroupDialog';
+import { DeleteStudentDialog } from '../components/DeleteStudentDialog';
 import { ImportError, validateCsvFile } from '../api/users';
 import { GroupStudentsTable } from '../components/GroupStudentsTable';
 import {
@@ -38,7 +39,7 @@ type LoadState =
 type ImportState =
   { status: 'idle' } | { status: 'uploading' } | { status: 'error'; message: string };
 
-type ImportToast = { message: string; type: 'success' | 'error' };
+type ImportToast = { message: string; type: 'success' | 'error' | 'info' };
 
 /** How long the "Zaimportowano…" toast stays on screen. */
 const TOAST_MS = 6000;
@@ -56,6 +57,9 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
   const [refreshError, setRefreshError] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<GroupStudentDto | null>(null);
+  const studentsTitle = useRef<HTMLHeadingElement>(null);
+  const focusTitleAfterRemoval = useRef(false);
   const [awardTarget, setAwardTarget] = useState<{
     student: GroupStudentDto;
     amountText: string;
@@ -69,6 +73,8 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
   const navigate = useNavigate();
   const fileInput = useRef<HTMLInputElement>(null);
   const refreshAbort = useRef<AbortController | null>(null);
+  // Students confirmed removed on this page; filtered out of list responses that were already in flight.
+  const removedStudentIds = useRef(new Set<string>());
   const historyAbort = useRef<AbortController | null>(null);
   const historyRequestId = useRef(0);
   // Same list path for lecturers and admins; ROLE_HOME.admin is a placeholder, not the list.
@@ -76,12 +82,16 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
 
   useEffect(() => {
     refreshAbort.current?.abort();
+    removedStudentIds.current.clear();
     const controller = new AbortController();
     Promise.all([
       fetchGroup(groupId, controller.signal),
       fetchGroupStudents(groupId, controller.signal),
     ])
-      .then(([group, students]) => setState({ status: 'ready', group, students }))
+      .then(([group, fetched]) => {
+        const students = withoutRemovedStudents(fetched, removedStudentIds.current);
+        setState({ status: 'ready', group: withStudentCount(group, students.length), students });
+      })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         setState({ status: 'error', error: toGroupLoadError(error) });
@@ -106,16 +116,19 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
 
   async function refreshStudents() {
     refreshAbort.current?.abort();
+    // A refresh started now is sent after every confirmed removal, so the server list is current.
+    removedStudentIds.current.clear();
     const controller = new AbortController();
     refreshAbort.current = controller;
     setIsRefreshing(true);
     try {
-      const [group, students] = await Promise.all([
+      const [group, fetched] = await Promise.all([
         fetchGroup(groupId, controller.signal),
         fetchGroupStudents(groupId, controller.signal),
       ]);
       if (controller.signal.aborted) return;
-      setState({ status: 'ready', group, students });
+      const students = withoutRemovedStudents(fetched, removedStudentIds.current);
+      setState({ status: 'ready', group: withStudentCount(group, students.length), students });
       setRefreshError(false);
     } catch {
       if (controller.signal.aborted) return;
@@ -196,6 +209,56 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
       }
     }
   }
+
+  function openRemoveDialog(student: GroupStudentDto) {
+    // Drop a history request or deferred history view, so it cannot open over the confirmation
+    // or pop up after it is cancelled.
+    if (historyLoadingId !== null || historyTarget !== null) {
+      historyAbort.current?.abort();
+      historyRequestId.current += 1;
+      historyAbort.current = null;
+      setHistoryLoadingId(null);
+      setHistoryTarget(null);
+    }
+    setRemoveTarget(student);
+  }
+
+  function handleStudentRemoved(
+    student: Pick<GroupStudentDto, 'id' | 'login'>,
+    alreadyRemoved = false,
+  ) {
+    removedStudentIds.current.add(student.id);
+    setState((current) => {
+      if (current.status !== 'ready') return current;
+      const students = current.students.filter((item) => item.id !== student.id);
+      return {
+        ...current,
+        group: { ...current.group, studentCount: students.length },
+        students,
+      };
+    });
+    setRemoveTarget(null);
+    if (historyTarget?.student.id === student.id || historyLoadingId === student.id) {
+      historyAbort.current?.abort();
+      historyRequestId.current += 1;
+      historyAbort.current = null;
+      setHistoryLoadingId(null);
+      setHistoryTarget(null);
+    }
+    setToast(
+      alreadyRemoved
+        ? { type: 'info', message: `Student ${student.login} nie należał już do tej grupy.` }
+        : { type: 'success', message: `Wypisano studenta ${student.login} z grupy.` },
+    );
+    // The row button that opened the dialog is gone; focus the list heading once the dialog unmounts.
+    focusTitleAfterRemoval.current = true;
+  }
+
+  useEffect(() => {
+    if (removeTarget || !focusTitleAfterRemoval.current) return;
+    focusTitleAfterRemoval.current = false;
+    studentsTitle.current?.focus();
+  }, [removeTarget]);
 
   function handleAwarded(result: AwardPointsResponse) {
     const awardedStudent = awardTarget?.student;
@@ -326,7 +389,18 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
             onAwarded={applyAwardResult}
             onAwardError={(message) => setToast({ type: 'error', message })}
             externalAward={externalAward}
+            onRemove={openRemoveDialog}
+            titleRef={studentsTitle}
           />
+
+          {removeTarget && (
+            <DeleteStudentDialog
+              groupId={state.group.id}
+              student={removeTarget}
+              onCancel={() => setRemoveTarget(null)}
+              onRemoved={handleStudentRemoved}
+            />
+          )}
 
           {deleteOpen && (
             <DeleteGroupDialog
@@ -352,7 +426,7 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
             />
           )}
 
-          {historyTarget && !awardTarget && (
+          {historyTarget && !awardTarget && !removeTarget && (
             <StudentPointsHistoryDialog
               groupId={state.group.id}
               student={historyTarget.student}
@@ -375,6 +449,8 @@ function GroupStudentsPanel({
   onAwarded,
   onAwardError,
   externalAward,
+  onRemove,
+  titleRef,
 }: {
   groupId: string;
   students: readonly GroupStudentDto[];
@@ -384,10 +460,17 @@ function GroupStudentsPanel({
   onAwarded: (result: AwardPointsResponse) => void;
   onAwardError: (message: string) => void;
   externalAward?: AwardPointsResponse | null;
+  onRemove: (student: GroupStudentDto) => void;
+  titleRef?: Ref<HTMLHeadingElement>;
 }) {
   return (
     <section className="group-view__panel" aria-labelledby="group-students-title">
-      <h2 id="group-students-title" className="group-view__panel-title">
+      <h2
+        id="group-students-title"
+        ref={titleRef}
+        tabIndex={-1}
+        className="group-view__panel-title"
+      >
         Lista studentów ({students.length})
       </h2>
       {students.length === 0 ? (
@@ -408,8 +491,23 @@ function GroupStudentsPanel({
           onAwarded={onAwarded}
           onAwardError={onAwardError}
           externalAward={externalAward}
+          onRemove={onRemove}
         />
       )}
     </section>
   );
+}
+
+/** Drops students whose removal from the group was confirmed while this response was in flight. */
+function withoutRemovedStudents(
+  students: GroupStudentDto[],
+  removedIds: ReadonlySet<string>,
+): GroupStudentDto[] {
+  return removedIds.size === 0
+    ? students
+    : students.filter((student) => !removedIds.has(student.id));
+}
+
+function withStudentCount(group: GroupDto, studentCount: number): GroupDto {
+  return group.studentCount === studentCount ? group : { ...group, studentCount };
 }

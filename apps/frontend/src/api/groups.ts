@@ -133,6 +133,47 @@ export function deleteGroup(groupId: string): Promise<void> {
   return apiFetch(`/api/groups/${encodeURIComponent(groupId)}`, { method: 'DELETE' });
 }
 
+/**
+ * Removes a student from a group (DELETE /api/groups/:id/students/:studentId, SCRUM-120).
+ * 204 on success; 404 when the group is missing or the student is not a member of it.
+ * The student's account and awarded points stay in the database.
+ */
+export function removeGroupStudent(groupId: string, studentId: string): Promise<void> {
+  return apiFetch(
+    `/api/groups/${encodeURIComponent(groupId)}/students/${encodeURIComponent(studentId)}`,
+    { method: 'DELETE' },
+  );
+}
+
+/**
+ * True for the 404 that DELETE /api/groups/:id/students/:studentId returns when the student is
+ * not (or no longer) a member of the group. A 404 for a missing group is not matched.
+ */
+export function isStudentNotInGroupError(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 404 &&
+    /student is not a member of this group/i.test(error.message)
+  );
+}
+
+/** Polish message for a failed removal of a student from a group (403/404/400, or a generic 5xx). */
+export function removeStudentErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 0) return error.message;
+    if (error.status === 403) return 'Nie masz dostępu do tej grupy.';
+    if (error.status === 404) {
+      return isStudentNotInGroupError(error)
+        ? 'Student nie należy już do tej grupy.'
+        : 'Grupa nie istnieje lub została usunięta.';
+    }
+    if (error.status === 400 && /must be a valid UUID/i.test(error.message)) {
+      return 'Nieprawidłowy adres grupy lub studenta.';
+    }
+  }
+  return userFacingApiError(error, 'Nie udało się wypisać studenta. Spróbuj ponownie.');
+}
+
 /** Polish message for a failed group deletion (403/404/400, or a generic 5xx). */
 export function deleteGroupErrorMessage(error: unknown): string {
   if (

@@ -114,8 +114,8 @@ describe('GroupDetailsPage', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Lista studentów (2)' })).toBeTruthy();
     expect(screen.getAllByRole('row').map((row) => row.textContent)).toEqual([
       'Lp.LoginPunktyAkcje',
-      '1s5000010+ Przyznaj',
-      '2s5000020+ Przyznaj',
+      '1s5000010+ PrzyznajWypisz',
+      '2s5000020+ PrzyznajWypisz',
     ]);
 
     const breadcrumb = screen.getByRole('navigation', { name: 'Ścieżka' });
@@ -420,8 +420,8 @@ describe('GroupDetailsPage', () => {
 
     expect(screen.getAllByRole('row').map((row) => row.textContent)).toEqual([
       'Lp.LoginPunktyAkcje',
-      '1s5000010+ Przyznaj',
-      '2s50000212,5+ Przyznaj',
+      '1s5000010+ PrzyznajWypisz',
+      '2s50000212,5+ PrzyznajWypisz',
     ]);
   });
 
@@ -454,8 +454,8 @@ describe('GroupDetailsPage', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getAllByRole('row').map((row) => row.textContent)).toEqual([
       'Lp.LoginPunktyAkcje',
-      '1s5000011,5+ Przyznaj',
-      '2s5000020+ Przyznaj',
+      '1s5000011,5+ PrzyznajWypisz',
+      '2s5000020+ PrzyznajWypisz',
     ]);
   });
 
@@ -487,8 +487,8 @@ describe('GroupDetailsPage', () => {
     expect(screen.queryByRole('dialog', { name: 'Przyznaj punkty' })).toBeNull();
     expect(screen.getAllByRole('row').map((row) => row.textContent)).toEqual([
       'Lp.LoginPunktyAkcje',
-      '1s5000012+ Przyznaj',
-      '2s5000020+ Przyznaj',
+      '1s5000012+ PrzyznajWypisz',
+      '2s5000020+ PrzyznajWypisz',
     ]);
     expect(document.activeElement).toBe(
       screen.getByRole('textbox', { name: 'Punkty dla s500002' }),
@@ -561,7 +561,7 @@ describe('GroupDetailsPage', () => {
       'Nie znaleziono grupy lub studenta.',
     );
     expect(screen.getByRole('dialog', { name: 'Przyznaj punkty' })).toBeTruthy();
-    expect(screen.getAllByRole('row')[1].textContent).toBe('1s5000010+ Przyznaj');
+    expect(screen.getAllByRole('row')[1].textContent).toBe('1s5000010+ PrzyznajWypisz');
   });
 
   it('imports a Moodle CSV inline and switches toast from green to red on re-import (SCRUM-101/102)', async () => {
@@ -1043,5 +1043,258 @@ describe('GroupDetailsPage points history', () => {
     expect(within(dialog).getByText('Nowy wpis')).toBeTruthy();
     expect(within(dialog).getByText('Student: s500002 · Suma: 3 pkt')).toBeTruthy();
     expect(screen.queryByText('Stary wpis')).toBeNull();
+  });
+});
+
+describe('GroupDetailsPage remove student', () => {
+  const REMOVE_URL_1 = `${STUDENTS_URL}/${student(1).id}`;
+
+  it('asks for confirmation, removes the student, updates the counters and shows a toast', async () => {
+    const fetchMock = mockApi({
+      ...okGroup(),
+      [`DELETE ${REMOVE_URL_1}`]: [() => new Response(null, { status: 204 })],
+    });
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Wypisz studenta s500001' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Wypisz studenta' });
+    expect(within(dialog).getByText('Wypisać studenta s500001 z grupy?')).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Anuluj' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('s500001')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Wypisz studenta s500001' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Wypisz studenta' })).getByRole('button', {
+        name: 'Wypisz',
+      }),
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Lista studentów (1)' })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByText('s500001')).toBeNull();
+    expect(screen.getByText('s500002')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe('Wypisano studenta s500001 z grupy.');
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url, init]) => url === REMOVE_URL_1 && init?.method === 'DELETE',
+      ),
+    ).toHaveLength(1);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('heading', { name: 'Lista studentów (1)' }),
+      ),
+    );
+  });
+
+  it('shows the empty state after removing the last student', async () => {
+    mockApi({
+      ...okGroup([student(1)]),
+      [`DELETE ${REMOVE_URL_1}`]: [() => new Response(null, { status: 204 })],
+    });
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (1)' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Wypisz studenta s500001' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Wypisz studenta' })).getByRole('button', {
+        name: 'Wypisz',
+      }),
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Lista studentów (0)' })).toBeTruthy();
+    expect(screen.getByText('Brak studentów w grupie')).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('keeps the student in the table and shows a Polish error in the dialog when removal fails', async () => {
+    mockApi({
+      ...okGroup(),
+      [`DELETE ${REMOVE_URL_1}`]: [
+        () => jsonResponse(403, { statusCode: 403, message: 'Forbidden' }),
+      ],
+    });
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Wypisz studenta s500001' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Wypisz studenta' })).getByRole('button', {
+        name: 'Wypisz',
+      }),
+    );
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Nie masz dostępu do tej grupy.');
+    expect(screen.getByRole('dialog', { name: 'Wypisz studenta' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Lista studentów (2)' })).toBeTruthy();
+    expect(screen.getByText('s500001')).toBeTruthy();
+    expect(screen.queryByText('Wypisano studenta s500001 z grupy.')).toBeNull();
+  });
+  it('does not open a pending history dialog over the remove confirmation or after it is cancelled', async () => {
+    let resolveHistory: ((value: Response) => void) | undefined;
+    const routes = okGroup();
+    routes[`GET ${GROUP_URL}/points`] = [
+      () =>
+        new Promise<Response>((res) => {
+          resolveHistory = res;
+        }),
+    ];
+    mockApi(routes);
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+
+    fireEvent.click(screen.getByRole('button', { name: historyButtonName('s500001') }));
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('button', { name: historyButtonName('s500001') })
+          .getAttribute('aria-busy'),
+      ).toBe('true'),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Wypisz studenta s500002' }));
+    expect(await screen.findByRole('dialog', { name: 'Wypisz studenta' })).toBeTruthy();
+
+    await act(async () => {
+      resolveHistory?.(
+        jsonResponse(200, [
+          {
+            studentId: 'id-1',
+            login: 's500001',
+            pointsTotal: 3,
+            transactions: [
+              {
+                id: 'tx-1',
+                amount: 3,
+                comment: 'Zadanie domowe',
+                awardedBy: group.lecturerId,
+                awardedByLogin: 'lecturer1',
+                createdAt: '2026-12-01T12:00:00.000Z',
+              },
+            ],
+          },
+        ]),
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+
+    expect(screen.getByRole('dialog', { name: 'Wypisz studenta' })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Historia punktów' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Anuluj' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('dialog', { name: 'Historia punktów' })).toBeNull();
+    expect(screen.queryByText('Zadanie domowe')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: historyButtonName('s500001') }).getAttribute('aria-busy'),
+    ).toBeNull();
+  });
+
+  it('treats a 404 "student is not a member" as done: removes the row and shows an info toast', async () => {
+    mockApi({
+      ...okGroup(),
+      [`DELETE ${REMOVE_URL_1}`]: [
+        () =>
+          jsonResponse(404, { statusCode: 404, message: 'Student is not a member of this group' }),
+      ],
+    });
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Wypisz studenta s500001' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Wypisz studenta' })).getByRole('button', {
+        name: 'Wypisz',
+      }),
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Lista studentów (1)' })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByText('s500001')).toBeNull();
+    expect(screen.getByText('s500002')).toBeTruthy();
+    const toast = screen.getByRole('status');
+    expect(toast.textContent).toBe('Student s500001 nie należał już do tej grupy.');
+    expect(toast.className).toContain('ui-alert--info');
+    expect(screen.queryByText('Wypisano studenta s500001 z grupy.')).toBeNull();
+  });
+
+  it('keeps the remove dialog open with an error on a 404 for a missing group', async () => {
+    mockApi({
+      ...okGroup(),
+      [`DELETE ${REMOVE_URL_1}`]: [
+        () => jsonResponse(404, { statusCode: 404, message: 'Group not found' }),
+      ],
+    });
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Wypisz studenta s500001' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Wypisz studenta' })).getByRole('button', {
+        name: 'Wypisz',
+      }),
+    );
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Grupa nie istnieje lub została usunięta.',
+    );
+    expect(screen.getByRole('dialog', { name: 'Wypisz studenta' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Lista studentów (2)' })).toBeTruthy();
+    expect(screen.getByText('s500001')).toBeTruthy();
+  });
+  it('keeps students added by an import when a removal completes during the post-import refresh', async () => {
+    let resolveStudents: ((value: Response) => void) | undefined;
+    let resolveGroup: ((value: Response) => void) | undefined;
+    const routes = okGroup([student(1)]);
+    routes[`GET ${GROUP_URL}`] = [
+      () => jsonResponse(200, { ...group, studentCount: 1 }),
+      () =>
+        new Promise<Response>((res) => {
+          resolveGroup = res;
+        }),
+    ];
+    routes[`GET ${STUDENTS_URL}`] = [
+      () => jsonResponse(200, [student(1)]),
+      () =>
+        new Promise<Response>((res) => {
+          resolveStudents = res;
+        }),
+    ];
+    routes[`POST ${IMPORT_URL}`] = [() => jsonResponse(200, report)];
+    routes[`DELETE ${REMOVE_URL_1}`] = [() => new Response(null, { status: 204 })];
+    mockApi(routes);
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (1)' });
+
+    // The import adds s500003; the list refresh that follows stays in flight.
+    chooseFile(new File(['login\ns500003\n'], 'grupa.csv', { type: 'text/csv' }));
+    await waitFor(() => expect(resolveStudents).toBeDefined());
+
+    // Meanwhile s500001 is removed.
+    fireEvent.click(screen.getByRole('button', { name: 'Wypisz studenta s500001' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Wypisz studenta' })).getByRole('button', {
+        name: 'Wypisz',
+      }),
+    );
+    expect(await screen.findByRole('heading', { name: 'Lista studentów (0)' })).toBeTruthy();
+
+    // The refresh response still lists s500001 (read before the removal) plus the imported s500003.
+    await act(async () => {
+      resolveGroup?.(jsonResponse(200, { ...group, studentCount: 2 }));
+      resolveStudents?.(jsonResponse(200, [student(1), student(3)]));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Lista studentów (1)' })).toBeTruthy();
+    expect(screen.getByText('s500003')).toBeTruthy();
+    expect(screen.queryByText('s500001')).toBeNull();
+    expect(screen.queryByText('Brak studentów w grupie')).toBeNull();
   });
 });

@@ -38,6 +38,7 @@ export function GroupStudentsTable({
   onAwarded,
   onAwardError,
   externalAward,
+  onRemove,
 }: {
   groupId: string;
   students: readonly GroupStudentDto[];
@@ -49,6 +50,8 @@ export function GroupStudentsTable({
   onAwardError: (message: string) => void;
   /** Award from AwardPointsDialog; updates the placeholder and clears that row's draft. */
   externalAward?: AwardPointsResponse | null;
+  /** Opens the confirmation for removing the student from the group (SCRUM-121). */
+  onRemove: (student: GroupStudentDto) => void;
 }) {
   const [highlighted, setHighlighted] = useState<{ id: string; token: number } | null>(null);
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
@@ -165,21 +168,31 @@ export function GroupStudentsTable({
                   </button>
                 </td>
                 <td className="students-table__actions">
-                  <InlineAwardField
-                    groupId={groupId}
-                    student={student}
-                    nextStudentId={nextStudent?.id ?? student.id}
-                    amountText={drafts[student.id] ?? ''}
-                    placeholder={placeholderFor(student.id)}
-                    onAmountTextChange={(text) => setDraft(student.id, text)}
-                    onAwarded={(result) => {
-                      rememberAward(result);
-                      onAwarded(result);
-                    }}
-                    onAwardError={onAwardError}
-                    onFocusInput={focusAwardInput}
-                    onOpenDialog={() => onAward(student, drafts[student.id] ?? '')}
-                  />
+                  <div className="students-table__row-actions">
+                    <InlineAwardField
+                      groupId={groupId}
+                      student={student}
+                      nextStudentId={nextStudent?.id ?? student.id}
+                      amountText={drafts[student.id] ?? ''}
+                      placeholder={placeholderFor(student.id)}
+                      onAmountTextChange={(text) => setDraft(student.id, text)}
+                      onAwarded={(result) => {
+                        rememberAward(result);
+                        onAwarded(result);
+                      }}
+                      onAwardError={onAwardError}
+                      onFocusInput={focusAwardInput}
+                      onOpenDialog={() => onAward(student, drafts[student.id] ?? '')}
+                    />
+                    <Button
+                      variant="danger-secondary"
+                      className="students-table__remove"
+                      aria-label={`Wypisz studenta ${student.login}`}
+                      onClick={() => onRemove(student)}
+                    >
+                      Wypisz
+                    </Button>
+                  </div>
                 </td>
               </tr>
             );
