@@ -8,6 +8,7 @@ import type {
   GroupStudentDto,
   GroupStudentPointsDto,
   GroupStudentsImportReport,
+  StudentGroupPointsDto,
   UpdateGroupRequest,
 } from '@gamification/shared';
 import { ApiError, apiFetch, userFacingApiError } from './client';
@@ -80,6 +81,24 @@ export function pointsHistoryErrorMessage(error: unknown): string {
     if (error.status === 404) return 'Nie znaleziono grupy.';
   }
   return userFacingApiError(error, 'Nie udało się wczytać historii punktów. Spróbuj ponownie.');
+}
+
+/**
+ * Enrolled groups of the signed-in student with their points total and transaction history
+ * (GET /api/student/points, SCRUM-125). Groups are ordered by course name, then group name;
+ * transactions oldest first. Students only: 401 anonymous, 403 for lecturers and admins.
+ */
+export function fetchStudentPoints(signal?: AbortSignal): Promise<StudentGroupPointsDto[]> {
+  return apiFetch<StudentGroupPointsDto[]>('/api/student/points', { signal });
+}
+
+/** Polish message for a failed load of the student's own points (403/network, or a generic 5xx). */
+export function studentPointsErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 0) return error.message;
+    if (error.status === 403) return 'Nie masz uprawnień do podglądu swoich punktów.';
+  }
+  return userFacingApiError(error, 'Nie udało się wczytać Twoich punktów. Spróbuj ponownie.');
 }
 
 /**

@@ -85,6 +85,7 @@ function stubGroupView() {
     [`GET /api/groups/${GROUP_ID}/students`]: [() => jsonResponse(200, [student])],
     'GET /api/groups': [() => jsonResponse(200, [group])],
     'GET /api/groups/catalog': [() => jsonResponse(200, [catalogItem])],
+    'GET /api/student/points': [() => jsonResponse(200, [])],
     'GET /api/courses': [() => jsonResponse(200, [])],
   });
 }
