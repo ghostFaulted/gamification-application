@@ -7,6 +7,7 @@ import {
   pointsHistoryErrorMessage,
   isStudentNotInGroupError,
   removeStudentErrorMessage,
+  studentPointsErrorMessage,
 } from './groups';
 
 describe('groupErrorMessage', () => {
@@ -120,6 +121,25 @@ describe('isStudentNotInGroupError', () => {
     ).toBe(false);
     expect(isStudentNotInGroupError(new Error('Student is not a member of this group'))).toBe(
       false,
+    );
+  });
+});
+
+describe('studentPointsErrorMessage', () => {
+  it('maps 403, 401, a network error and 5xx to Polish messages', () => {
+    expect(studentPointsErrorMessage(new ApiError(403, 'Forbidden resource'))).toBe(
+      'Nie masz uprawnień do podglądu swoich punktów.',
+    );
+    expect(
+      studentPointsErrorMessage(new ApiError(401, 'Sesja wygasła. Zaloguj się ponownie.')),
+    ).toBe('Sesja wygasła. Zaloguj się ponownie.');
+    expect(
+      studentPointsErrorMessage(
+        new ApiError(0, 'Brak połączenia z serwerem. Spróbuj ponownie później.'),
+      ),
+    ).toBe('Brak połączenia z serwerem. Spróbuj ponownie później.');
+    expect(studentPointsErrorMessage(new ApiError(500, 'Internal server error'))).toBe(
+      'Nie udało się wczytać Twoich punktów. Spróbuj ponownie.',
     );
   });
 });

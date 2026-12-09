@@ -5,6 +5,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { jsonResponse, mockApi } from '../test/api';
 import { polyfillDialog } from '../test/dialog';
 import {
+  MyPointsHistoryDialog,
   StudentPointsHistoryDialog,
   type StudentPointsHistoryView,
 } from './StudentPointsHistoryDialog';
@@ -82,6 +83,8 @@ function renderDialog(initialView: StudentPointsHistoryView, onClose = vi.fn()) 
   return onClose;
 }
 
+const amountOf = (item: HTMLElement) => within(item).getByText(/^[+-]\d+(?:,\d+)?$/).textContent;
+
 const readyView = (studentEntry: GroupStudentPointsDto | null): StudentPointsHistoryView => ({
   status: 'ready',
   entry: studentEntry,
@@ -99,19 +102,25 @@ describe('StudentPointsHistoryDialog', () => {
 
     const list = screen.getByRole('list', { name: 'Historia punktów studenta s500001' });
     const items = within(list).getAllByRole('listitem');
-    expect(items.map((item) => item.querySelector('.points-history__amount')?.textContent)).toEqual(
-      ['-1,5', '+0,5', '+5'],
-    );
+    expect(items.map(amountOf)).toEqual(['-1,5', '+0,5', '+5']);
     expect(screen.queryByText('Cudzy wpis')).toBeNull();
   });
 
-  it('shows date, author and comment of each transaction', () => {
+  it('shows date and author of each transaction, with a "Komentarz:" label and inline comment only for entries with a comment', () => {
     renderDialog(readyView(entry));
 
     const items = within(screen.getByRole('list')).getAllByRole('listitem');
+    // Newest first: tx-2 (no comment), tx-3 ("Korekta"), tx-1 ("Aktywność na zajęciach").
     expect(items[0].textContent).toMatch(/^-1,501\.12\.2026.*Konto prowadzącego usunięte$/);
-    expect(items[1].textContent).toMatch(/^\+0,525\.11\.2026.*Przyznał\(a\): lecturer1Korekta$/);
-    expect(items[2].textContent).toContain('Aktywność na zajęciach');
+    expect(items[1].textContent).toMatch(
+      /^\+0,525\.11\.2026.*Przyznał\(a\): lecturer1Komentarz:Korekta$/,
+    );
+    expect(within(items[0]).queryByText('Komentarz:')).toBeNull();
+    expect(within(items[1]).getByText('Komentarz:')).toBeTruthy();
+    expect(within(items[1]).getByText('Korekta')).toBeTruthy();
+    expect(within(items[2]).getByText('Komentarz:')).toBeTruthy();
+    expect(within(items[2]).getByText('Aktywność na zajęciach')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Komentarz/ })).toBeNull();
     expect(items[2].querySelector('time')?.getAttribute('datetime')).toBe(
       '2026-11-20T12:00:00.000Z',
     );
@@ -131,9 +140,7 @@ describe('StudentPointsHistoryDialog', () => {
     renderDialog(readyView(tied));
 
     const items = within(screen.getByRole('list')).getAllByRole('listitem');
-    expect(items.map((item) => item.querySelector('.points-history__amount')?.textContent)).toEqual(
-      ['+2', '+1'],
-    );
+    expect(items.map(amountOf)).toEqual(['+2', '+1']);
   });
 
   it('shows an empty state when the student has no transactions', () => {
@@ -206,5 +213,42 @@ describe('StudentPointsHistoryDialog', () => {
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Zamknij' })),
     );
+  });
+
+  describe('MyPointsHistoryDialog (student, SCRUM-126)', () => {
+    const group = {
+      groupName: 'Programowanie obiektowe – gr. 1',
+      pointsTotal: 0,
+      transactions: [],
+    };
+
+    it('shows the group name, the total and "Brak przyznanych punktów." without entries', () => {
+      const fetchMock = mockApi({});
+      render(<MyPointsHistoryDialog group={group} onClose={vi.fn()} />);
+
+      expect(screen.getByRole('dialog', { name: 'Historia punktów' })).toBeTruthy();
+      expect(screen.getByText(`${group.groupName} · Suma: 0 pkt`)).toBeTruthy();
+      expect(screen.getByText('Brak przyznanych punktów.')).toBeTruthy();
+      expect(screen.queryByRole('list')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Spróbuj ponownie' })).toBeNull();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('renders the transactions it is given, newest first, without any request', () => {
+      const fetchMock = mockApi({});
+      render(
+        <MyPointsHistoryDialog
+          group={{ ...group, pointsTotal: 4, transactions: entry.transactions }}
+          onClose={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByText(`${group.groupName} · Suma: 4 pkt`)).toBeTruthy();
+      const items = within(
+        screen.getByRole('list', { name: `Historia punktów w grupie ${group.groupName}` }),
+      ).getAllByRole('listitem');
+      expect(items.map(amountOf)).toEqual(['-1,5', '+0,5', '+5']);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
   });
 });

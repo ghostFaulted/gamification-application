@@ -1,0 +1,54 @@
+.points-history__empty {
+  color: var(--color-text-muted);
+}
+
+.points-history__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--color-divider);
+}
+
+/* Two columns: amount / "Komentarz:" on the left, date and author / comment text on the right. */
+.points-history__item {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-1) var(--space-4);
+  padding: var(--space-3) 0;
+}
+
+/* Separators only between entries, not under the last one. */
+.points-history__item:not(:last-child) {
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.points-history__amount {
+  font: var(--font-label-m);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-success-text);
+  text-align: right;
+}
+
+.points-history__amount--negative {
+  color: var(--color-danger-text);
+}
+
+.points-history__meta {
+  font: var(--font-caption);
+  color: var(--color-text-muted);
+}
+
+.points-history__comment-label {
+  font: var(--font-caption);
+  color: var(--color-text-muted);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ui-dialog__body .points-history__comment,
+.points-history__comment {
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

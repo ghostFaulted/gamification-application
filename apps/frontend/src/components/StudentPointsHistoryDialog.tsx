@@ -1,52 +1,76 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { GroupStudentDto, GroupStudentPointsDto } from '@gamification/shared';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import type {
+  GroupStudentDto,
+  PointTransactionHistoryItem,
+  StudentGroupPointsDto,
+} from '@gamification/shared';
 import { fetchGroupPoints, pointsHistoryErrorMessage, studentPointsEntry } from '../api/groups';
-import { formatPoints, formatSignedPoints, formatTransactionDate, newestFirst } from '../points';
+import { formatPoints } from '../points';
+import { PointsHistoryList } from './PointsHistoryList';
 import { Alert, Button, Dialog } from './ui';
 import { SpinnerIcon } from './ui/icons';
 import './StudentPointsHistoryDialog.css';
 
+/** Total and transactions shown in the history, from either points endpoint. */
+export interface PointsHistoryEntry {
+  pointsTotal: number;
+  transactions: PointTransactionHistoryItem[];
+}
+
 /** Data the dialog opens with: fetch has already finished (success or error). */
 export type StudentPointsHistoryView =
-  { status: 'error'; message: string } | { status: 'ready'; entry: GroupStudentPointsDto | null };
+  { status: 'error'; message: string } | { status: 'ready'; entry: PointsHistoryEntry | null };
 
 type HistoryState = StudentPointsHistoryView | { status: 'loading' };
 
-/** Read-only history of one student's point transactions in a group (SCRUM-127). */
-export function StudentPointsHistoryDialog({
-  groupId,
-  student,
-  initialView,
-  onClose,
-}: {
-  groupId: string;
-  student: Pick<GroupStudentDto, 'id' | 'login'>;
+interface PointsHistoryDialogProps {
+  /** Line above the history; the total is appended when the history is ready. */
+  subject: ReactNode;
+  /** Accessible name of the transaction list. */
+  listLabel: string;
   initialView: StudentPointsHistoryView;
+  /**
+   * Loads the history again after "Spróbuj ponownie". Without it the dialog only renders
+   * `initialView` and shows no retry button.
+   */
+  reload?: (signal: AbortSignal) => Promise<PointsHistoryEntry | null>;
+  /** Polish message for a failed reload; required together with `reload`. */
+  reloadErrorMessage?: (error: unknown) => string;
   onClose: () => void;
-}) {
+}
+
+/**
+ * Read-only history of point transactions of one student in one group, opened by the lecturer
+ * from the group details (SCRUM-127) or by the student from their group catalog (SCRUM-126).
+ */
+function PointsHistoryDialog({
+  subject,
+  listLabel,
+  initialView,
+  reload,
+  reloadErrorMessage,
+  onClose,
+}: PointsHistoryDialogProps) {
   const [state, setState] = useState<HistoryState>(initialView);
   const [attempt, setAttempt] = useState(0);
-
   useEffect(() => {
-    if (attempt === 0) return;
+    if (attempt === 0 || !reload) return;
     const controller = new AbortController();
-    fetchGroupPoints(groupId, controller.signal)
-      .then((entries) => {
-        setState({ status: 'ready', entry: studentPointsEntry(entries, student.id) });
+    reload(controller.signal)
+      .then((entry) => {
+        setState({ status: 'ready', entry });
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
-        setState({ status: 'error', message: pointsHistoryErrorMessage(error) });
+        setState({ status: 'error', message: reloadErrorMessage?.(error) ?? '' });
       });
     return () => controller.abort();
-  }, [groupId, student.id, attempt]);
+  }, [attempt, reload, reloadErrorMessage]);
 
   const retry = useCallback(() => {
     setState({ status: 'loading' });
     setAttempt((n) => n + 1);
   }, []);
-
-  const transactions = state.status === 'ready' ? newestFirst(state.entry?.transactions ?? []) : [];
 
   return (
     <Dialog
@@ -59,7 +83,7 @@ export function StudentPointsHistoryDialog({
       onConfirm={onClose}
     >
       <p className="points-history__student">
-        Student: {student.login}
+        {subject}
         {state.status === 'ready' && ` · Suma: ${formatPoints(state.entry?.pointsTotal ?? 0)} pkt`}
       </p>
 
@@ -74,52 +98,69 @@ export function StudentPointsHistoryDialog({
         {state.status === 'error' && (
           <div className="points-history__error">
             <Alert type="error">{state.message}</Alert>
-            <Button variant="secondary" onClick={retry}>
-              Spróbuj ponownie
-            </Button>
+            {reload && (
+              <Button variant="secondary" onClick={retry}>
+                Spróbuj ponownie
+              </Button>
+            )}
           </div>
         )}
 
-        {state.status === 'ready' && transactions.length === 0 && (
-          <p className="points-history__empty">Brak przyznanych punktów.</p>
-        )}
-
-        {state.status === 'ready' && transactions.length > 0 && (
-          <ol
-            className="points-history__list"
-            aria-label={`Historia punktów studenta ${student.login}`}
-          >
-            {transactions.map((transaction) => (
-              <li key={transaction.id} className="points-history__item">
-                <span
-                  className={[
-                    'points-history__amount',
-                    transaction.amount < 0 && 'points-history__amount--negative',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                >
-                  {formatSignedPoints(transaction.amount)}
-                </span>
-                <div className="points-history__details">
-                  <p className="points-history__meta">
-                    <time dateTime={transaction.createdAt}>
-                      {formatTransactionDate(transaction.createdAt)}
-                    </time>
-                    {' · '}
-                    {transaction.awardedByLogin
-                      ? `Przyznał(a): ${transaction.awardedByLogin}`
-                      : 'Konto prowadzącego usunięte'}
-                  </p>
-                  {transaction.comment && (
-                    <p className="points-history__comment">{transaction.comment}</p>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ol>
+        {state.status === 'ready' && (
+          <PointsHistoryList transactions={state.entry?.transactions ?? []} label={listLabel} />
         )}
       </div>
     </Dialog>
+  );
+}
+
+/** Lecturer view of one student's history in a group (SCRUM-127); retry uses GET /api/groups/:id/points. */
+export function StudentPointsHistoryDialog({
+  groupId,
+  student,
+  initialView,
+  onClose,
+}: {
+  groupId: string;
+  student: Pick<GroupStudentDto, 'id' | 'login'>;
+  initialView: StudentPointsHistoryView;
+  onClose: () => void;
+}) {
+  const reload = useCallback(
+    (signal: AbortSignal) =>
+      fetchGroupPoints(groupId, signal).then((entries) => studentPointsEntry(entries, student.id)),
+    [groupId, student.id],
+  );
+
+  return (
+    <PointsHistoryDialog
+      subject={`Student: ${student.login}`}
+      listLabel={`Historia punktów studenta ${student.login}`}
+      initialView={initialView}
+      reload={reload}
+      reloadErrorMessage={pointsHistoryErrorMessage}
+      onClose={onClose}
+    />
+  );
+}
+
+/** Student's own history in one of their groups (SCRUM-126); renders the transactions it is given. */
+export function MyPointsHistoryDialog({
+  group,
+  onClose,
+}: {
+  group: Pick<StudentGroupPointsDto, 'groupName' | 'pointsTotal' | 'transactions'>;
+  onClose: () => void;
+}) {
+  return (
+    <PointsHistoryDialog
+      subject={group.groupName}
+      listLabel={`Historia punktów w grupie ${group.groupName}`}
+      initialView={{
+        status: 'ready',
+        entry: { pointsTotal: group.pointsTotal, transactions: group.transactions },
+      }}
+      onClose={onClose}
+    />
   );
 }

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import type { GroupCatalogItemDto } from '@gamification/shared';
+import type { GroupCatalogItemDto, StudentGroupPointsDto } from '@gamification/shared';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { jsonResponse, mockApi } from '../test/api';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { jsonResponse, mockApi, type ApiHandler } from '../test/api';
+import { polyfillDialog } from '../test/dialog';
 import { StudentGroupsPage } from './StudentGroupsPage';
 
 const po1: GroupCatalogItemDto = {
@@ -33,6 +34,70 @@ const bd: GroupCatalogItemDto = {
   lecturerLogin: 'lecturer3',
 };
 
+const myPo1: StudentGroupPointsDto = {
+  groupId: po1.id,
+  groupName: po1.name,
+  courseId: po1.courseId,
+  courseName: po1.courseName,
+  courseCode: po1.courseCode,
+  semester: po1.semester,
+  lecturerLogin: po1.lecturerLogin,
+  assignedAt: '2026-10-01T10:00:00.000Z',
+  pointsTotal: 4,
+  transactions: [
+    {
+      id: 'tx-1',
+      amount: 5,
+      comment: 'Aktywność na zajęciach',
+      awardedBy: 'lecturer-id',
+      awardedByLogin: 'lecturer1',
+      createdAt: '2026-11-20T12:00:00.000Z',
+    },
+    {
+      id: 'tx-2',
+      amount: -1,
+      comment: null,
+      awardedBy: 'lecturer-id',
+      awardedByLogin: 'lecturer1',
+      createdAt: '2026-12-01T12:00:00.000Z',
+    },
+  ],
+};
+
+const myBd: StudentGroupPointsDto = {
+  ...myPo1,
+  groupId: bd.id,
+  groupName: bd.name,
+  courseId: bd.courseId,
+  courseName: bd.courseName,
+  courseCode: null,
+  semester: null,
+  lecturerLogin: bd.lecturerLogin,
+  pointsTotal: 0,
+  transactions: [],
+};
+
+/** Catalog and points responses; points default to "not in any group". */
+function stubStudentPage(
+  points: ApiHandler[] = [() => jsonResponse(200, [])],
+  catalog = [po1, po2, bd],
+) {
+  return mockApi({
+    'GET /api/groups/catalog': [() => jsonResponse(200, catalog)],
+    'GET /api/student/points': points,
+  });
+}
+
+function groupCard(name: string): HTMLElement {
+  const card = screen.getByText(name).closest('li');
+  if (!card) throw new Error(`Missing card for ${name}`);
+  return card;
+}
+
+beforeAll(() => {
+  polyfillDialog();
+});
+
 function renderPage() {
   return render(
     <MemoryRouter>
@@ -48,7 +113,7 @@ afterEach(() => {
 
 describe('StudentGroupsPage', () => {
   it('shows the empty state when there are no groups', async () => {
-    mockApi({ 'GET /api/groups/catalog': [() => jsonResponse(200, [])] });
+    stubStudentPage(undefined, []);
     renderPage();
 
     expect(screen.getByRole('status').textContent).toBe('Ładowanie grup…');
@@ -61,7 +126,7 @@ describe('StudentGroupsPage', () => {
   });
 
   it('lists groups grouped by course, with the lecturer and without the roster', async () => {
-    mockApi({ 'GET /api/groups/catalog': [() => jsonResponse(200, [po1, po2, bd])] });
+    stubStudentPage();
     renderPage();
 
     expect((await screen.findByRole('status')).textContent).toBe('3 grupy zajęciowe');
@@ -94,6 +159,7 @@ describe('StudentGroupsPage', () => {
         () => jsonResponse(500, { statusCode: 500, message: 'Internal server error' }),
         () => jsonResponse(200, [bd]),
       ],
+      'GET /api/student/points': [() => jsonResponse(200, [])],
     });
     renderPage();
 
@@ -117,7 +183,7 @@ describe('StudentGroupsPage', () => {
       id: `group-${i}`,
       name: `Bazy danych – gr. ${i + 1}`,
     }));
-    mockApi({ 'GET /api/groups/catalog': [() => jsonResponse(200, groups)] });
+    stubStudentPage(undefined, groups);
     renderPage();
 
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe(label));
@@ -129,6 +195,7 @@ describe('StudentGroupsPage', () => {
       'GET /api/groups/catalog': [
         () => jsonResponse(401, { statusCode: 401, message: 'Unauthorized' }),
       ],
+      'GET /api/student/points': [() => jsonResponse(200, [])],
     });
     renderPage();
 
@@ -151,13 +218,150 @@ describe('StudentGroupsPage', () => {
     expect(screen.getByRole('button', { name: 'Spróbuj ponownie' })).toBeTruthy();
   });
 
-  it('only reads the catalog and sends no other requests', async () => {
-    const fetchMock = mockApi({ 'GET /api/groups/catalog': [() => jsonResponse(200, [po1, bd])] });
+  it('reads the catalog and the student points once each and sends no other requests', async () => {
+    const fetchMock = stubStudentPage(undefined, [po1, bd]);
     renderPage();
 
     expect(await screen.findByText(bd.name)).toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(String(fetchMock.mock.calls[0][0])).toBe('/api/groups/catalog');
-    expect(fetchMock.mock.calls[0][1]?.method ?? 'GET').toBe('GET');
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    const calls = fetchMock.mock.calls
+      .map((call) => `${call[1]?.method ?? 'GET'} ${String(call[0])}`)
+      .sort();
+    expect(calls).toEqual(['GET /api/groups/catalog', 'GET /api/student/points']);
+  });
+
+  describe('own points on group cards (SCRUM-126)', () => {
+    it('shows a light placeholder on the cards while the points load', async () => {
+      let resolvePoints: (response: Response) => void = () => undefined;
+      stubStudentPage([() => new Promise<Response>((resolve) => (resolvePoints = resolve))]);
+      renderPage();
+
+      expect(await screen.findByText(po1.name)).toBeTruthy();
+      expect(document.querySelectorAll('.student-groups__points-placeholder')).toHaveLength(3);
+      expect(screen.queryByText(/^Suma:/)).toBeNull();
+
+      resolvePoints(jsonResponse(200, [myPo1]));
+      expect(await screen.findByText('Suma: 4 pkt')).toBeTruthy();
+      expect(document.querySelectorAll('.student-groups__points-placeholder')).toHaveLength(0);
+    });
+
+    it('shows the total and a "Historia" button only on groups the student belongs to', async () => {
+      stubStudentPage([() => jsonResponse(200, [myPo1, myBd])]);
+      renderPage();
+
+      await screen.findByText('Suma: 4 pkt');
+      const po1Card = within(groupCard(po1.name));
+      expect(po1Card.getByText('Suma: 4 pkt')).toBeTruthy();
+      expect(
+        po1Card.getByRole('button', { name: `Historia punktów w grupie ${po1.name}` }).textContent,
+      ).toBe('Historia');
+
+      // Enrolled, but no history entries yet: the total only, no "Historia" button.
+      const bdCard = within(groupCard(bd.name));
+      expect(bdCard.getByText('Suma: 0 pkt')).toBeTruthy();
+      expect(bdCard.queryByRole('button')).toBeNull();
+
+      const po2Card = within(groupCard(po2.name));
+      expect(po2Card.queryByText(/^Suma:/)).toBeNull();
+      expect(po2Card.queryByRole('button')).toBeNull();
+      expect(po2Card.queryByText(/pkt/)).toBeNull();
+    });
+
+    it('opens the history dialog of the chosen group, newest first', async () => {
+      stubStudentPage([() => jsonResponse(200, [myPo1, myBd])]);
+      renderPage();
+
+      fireEvent.click(
+        await screen.findByRole('button', { name: `Historia punktów w grupie ${po1.name}` }),
+      );
+
+      const dialog = within(screen.getByRole('dialog', { name: 'Historia punktów' }));
+      expect(dialog.getByText(`${po1.name} · Suma: 4 pkt`)).toBeTruthy();
+      const items = within(
+        dialog.getByRole('list', { name: `Historia punktów w grupie ${po1.name}` }),
+      ).getAllByRole('listitem');
+      expect(
+        items.map((item) => item.querySelector('.points-history__amount')?.textContent),
+      ).toEqual(['-1', '+5']);
+      expect(within(items[1]).getByText('Komentarz:')).toBeTruthy();
+      expect(within(items[1]).getByText('Aktywność na zajęciach')).toBeTruthy();
+      expect(within(items[0]).queryByText('Komentarz:')).toBeNull();
+      expect(items[0].textContent).toContain('Przyznał(a): lecturer1');
+
+      fireEvent.click(dialog.getByRole('button', { name: 'Zamknij' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('shows "Historia" when the entries of a group net to 0', async () => {
+      const netZero: StudentGroupPointsDto = {
+        ...myBd,
+        pointsTotal: 0,
+        transactions: [
+          { ...myPo1.transactions[0], id: 'tx-plus', amount: 5 },
+          { ...myPo1.transactions[1], id: 'tx-minus', amount: -5 },
+        ],
+      };
+      stubStudentPage([() => jsonResponse(200, [netZero])]);
+      renderPage();
+
+      await screen.findByText('Suma: 0 pkt');
+      const bdCard = within(groupCard(bd.name));
+      expect(bdCard.getByText('Suma: 0 pkt')).toBeTruthy();
+      fireEvent.click(bdCard.getByRole('button', { name: `Historia punktów w grupie ${bd.name}` }));
+
+      const dialog = within(screen.getByRole('dialog', { name: 'Historia punktów' }));
+      expect(dialog.getByText(`${bd.name} · Suma: 0 pkt`)).toBeTruthy();
+      const items = within(dialog.getByRole('list')).getAllByRole('listitem');
+      expect(
+        items.map((item) => item.querySelector('.points-history__amount')?.textContent),
+      ).toEqual(['-5', '+5']);
+    });
+
+    it('keeps the catalog when the points fail and retries only the points', async () => {
+      const fetchMock = stubStudentPage([
+        () => jsonResponse(500, { statusCode: 500, message: 'Internal server error' }),
+        () => jsonResponse(200, [myPo1]),
+      ]);
+      renderPage();
+
+      expect(await screen.findByText(po1.name)).toBeTruthy();
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toBe('Nie udało się wczytać Twoich punktów. Spróbuj ponownie.');
+      expect(screen.getByText(po2.name)).toBeTruthy();
+      expect(screen.getByText(bd.name)).toBeTruthy();
+      expect(screen.queryByText(/^Suma:/)).toBeNull();
+      expect(screen.queryByRole('button', { name: /Historia/ })).toBeNull();
+      expect(document.querySelectorAll('.student-groups__points-placeholder')).toHaveLength(0);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Spróbuj ponownie' }));
+      expect(await screen.findByText('Suma: 4 pkt')).toBeTruthy();
+      expect(screen.queryByRole('alert')).toBeNull();
+      const pointsCalls = fetchMock.mock.calls.filter(
+        (call) => String(call[0]) === '/api/student/points',
+      );
+      const catalogCalls = fetchMock.mock.calls.filter(
+        (call) => String(call[0]) === '/api/groups/catalog',
+      );
+      expect(pointsCalls).toHaveLength(2);
+      expect(catalogCalls).toHaveLength(1);
+    });
+
+    it('cancels the points request when the page closes', async () => {
+      let pointsSignal: AbortSignal | undefined;
+      const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+        if (String(input) === '/api/student/points') {
+          pointsSignal = init?.signal ?? undefined;
+          return new Promise<Response>(() => undefined);
+        }
+        return jsonResponse(200, [po1]);
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      const { unmount } = renderPage();
+
+      await waitFor(() => expect(pointsSignal).toBeDefined());
+      expect(pointsSignal?.aborted).toBe(false);
+      unmount();
+      expect(pointsSignal?.aborted).toBe(true);
+    });
   });
 });
