@@ -7,7 +7,13 @@ import { useAuth } from '../auth/AuthContext';
 import { DeleteGroupDialog, type DeleteGroupTarget } from '../components/DeleteGroupDialog';
 import { Alert, Button, ButtonLink } from '../components/ui';
 import { SpinnerIcon, UsersIcon } from '../components/ui/icons';
-import { GROUP_NEW_PATH, groupEditPath, groupImportPath, groupPath } from '../routes/roles';
+import {
+  COURSES_PATH,
+  GROUP_NEW_PATH,
+  groupEditPath,
+  groupImportPath,
+  groupPath,
+} from '../routes/roles';
 import './LecturerGroupsPage.css';
 
 type LoadState =
@@ -84,6 +90,9 @@ export function LecturerGroupsPage() {
           )}
         </div>
         <div className="groups__actions">
+          <ButtonLink to={COURSES_PATH} variant="secondary">
+            Zarządzaj przedmiotami
+          </ButtonLink>
           <ButtonLink to={GROUP_NEW_PATH} variant="secondary">
             Nowa grupa
           </ButtonLink>

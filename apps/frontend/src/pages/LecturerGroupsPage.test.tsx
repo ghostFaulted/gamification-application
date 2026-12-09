@@ -267,4 +267,24 @@ describe('LecturerGroupsPage', () => {
     expect(screen.getByTestId('location').textContent).toBe('/lecturer');
     expect(screen.getByRole('dialog', { name: 'Usuń grupę' })).toBeTruthy();
   });
+
+  it('shows the toast passed by the group form', async () => {
+    mockApi({ 'GET /api/groups': [() => jsonResponse(200, [group])] });
+    render(
+      <AuthContext.Provider
+        value={{ user: { login: 'lecturer1', role: 'lecturer' } } as AuthContextValue}
+      >
+        <MemoryRouter
+          initialEntries={[
+            { pathname: '/lecturer', state: { toast: 'Utworzono grupę „Grupa 3”.' } },
+          ]}
+        >
+          <LecturerGroupsPage />
+        </MemoryRouter>
+      </AuthContext.Provider>,
+    );
+
+    expect(screen.getByText('Utworzono grupę „Grupa 3”.')).toBeTruthy();
+    expect(await screen.findByText(group.name)).toBeTruthy();
+  });
 });

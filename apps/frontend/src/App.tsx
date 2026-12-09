@@ -11,6 +11,7 @@ import { useAuth } from './auth/AuthContext';
 import { AuthProvider } from './auth/AuthProvider';
 import { SessionGate } from './auth/SessionGate';
 import { AppLayout } from './components/AppLayout';
+import { CoursesPage } from './pages/CoursesPage';
 import { GroupDetailsPage } from './pages/GroupDetailsPage';
 import { GroupFormPage } from './pages/GroupFormPage';
 import { GroupImportPage } from './pages/GroupImportPage';
@@ -20,7 +21,14 @@ import { LoginPage } from './pages/LoginPage';
 import { RoleHomePage } from './pages/RoleHomePage';
 import { StudentGroupsPage } from './pages/StudentGroupsPage';
 import { ProtectedRoute, type RedirectState } from './routes/ProtectedRoute';
-import { GROUP_VIEW_ROLES, IMPORT_ROLES, ROLE_HOME, groupPath } from './routes/roles';
+import {
+  COURSES_PATH,
+  COURSE_MANAGE_ROLES,
+  GROUP_VIEW_ROLES,
+  IMPORT_ROLES,
+  ROLE_HOME,
+  groupPath,
+} from './routes/roles';
 
 export function App() {
   return (
@@ -53,6 +61,10 @@ export function AppRoutes() {
             <Route path="/lecturer/groups/:groupId/import" element={<GroupImportPage />} />
             <Route path="/lecturer/groups/:groupId" element={<GroupDetailsRoute />} />
             <Route path="/groups/:id" element={<LegacyGroupDetailsRedirect />} />
+          </Route>
+          {/* Course list and management (SCRUM-117): lecturers and admins, as /api/courses. */}
+          <Route element={<ProtectedRoute roles={COURSE_MANAGE_ROLES} />}>
+            <Route path={COURSES_PATH} element={<CoursesPage />} />
           </Route>
           <Route element={<ProtectedRoute roles={['admin']} />}>
             <Route path="/admin" element={<RoleHomePage role="admin" />} />

@@ -46,3 +46,8 @@ export const GROUP_VIEW_ROLES: readonly Role[] = ['lecturer', 'admin'];
 export function groupPath(groupId: string): string {
   return `/lecturer/groups/${encodeURIComponent(groupId)}`;
 }
+
+/** Course management (SCRUM-117); same roles as @Auth on /api/courses. Students do not use it. */
+export const COURSE_MANAGE_ROLES: readonly Role[] = ['lecturer', 'admin'];
+
+export const COURSES_PATH = '/courses';
