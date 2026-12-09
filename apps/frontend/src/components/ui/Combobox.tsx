@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { isComposingKey } from '../../keyboard';
 import { normalizeSearchText } from '../../text';
 import { ChevronDownIcon, CloseIcon } from './icons';
@@ -148,6 +148,16 @@ export function Combobox<T>({
     // Leaving with unselected text drops it, so the field shows what is really selected.
     setQuery(null);
   }
+
+  // Keep the active option visible in the scrollable listbox (also when ArrowUp opens the list
+  // on its last option). Focus stays in the input; jsdom has no scrollIntoView.
+  useEffect(() => {
+    if (active < 0) return;
+    const option = document.getElementById(`${optionPrefix}-${active}`);
+    if (typeof option?.scrollIntoView === 'function') {
+      option.scrollIntoView({ block: 'nearest' });
+    }
+  }, [active, optionPrefix]);
 
   const describedBy = error ? errorId : hint ? hintId : undefined;
 

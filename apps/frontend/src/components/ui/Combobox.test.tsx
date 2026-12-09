@@ -138,3 +138,39 @@ describe('Combobox', () => {
     expect(input().getAttribute('aria-expanded')).toBe('false');
   });
 });
+
+describe('Combobox active option scrolling', () => {
+  const original = Element.prototype.scrollIntoView;
+
+  afterEach(() => {
+    if (original) Element.prototype.scrollIntoView = original;
+    else delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+
+  it('scrolls the newly active option into view, also when ArrowUp opens the list on the last one', () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    render(<Harness />);
+    input().focus();
+
+    fireEvent.keyDown(input(), { key: 'ArrowUp' });
+
+    const options = screen.getAllByRole('option');
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    expect(scrollIntoView.mock.instances.at(-1)).toBe(options[options.length - 1]);
+    expect(document.activeElement).toBe(input());
+
+    scrollIntoView.mockClear();
+    fireEvent.keyDown(input(), { key: 'ArrowDown' });
+    expect(scrollIntoView.mock.instances.at(-1)).toBe(options[0]);
+    expect(document.activeElement).toBe(input());
+  });
+
+  it('works when scrollIntoView is not implemented (jsdom)', () => {
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    render(<Harness />);
+
+    expect(() => fireEvent.keyDown(input(), { key: 'ArrowDown' })).not.toThrow();
+    expect(input().getAttribute('aria-expanded')).toBe('true');
+  });
+});

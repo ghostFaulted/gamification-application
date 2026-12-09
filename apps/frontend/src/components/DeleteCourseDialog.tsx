@@ -8,15 +8,20 @@ import './DeleteCourseDialog.css';
 export type DeleteCourseTarget = Pick<CourseDto, 'id' | 'name' | 'groupCount'>;
 
 /**
- * Confirms DELETE /api/courses/:id. For a course with groups (only an admin can delete it)
- * it warns that the groups, their students and points are deleted too.
+ * Confirms DELETE /api/courses/:id. An admin also deletes the course's groups (with their
+ * students and points), so the admin always sees the cascade warning: `groupCount` is only a
+ * snapshot of the list and may be stale. A lecturer can delete only an empty course (the API
+ * locks the course and answers 409 otherwise), so the lecturer gets no cascade warning.
  */
 export function DeleteCourseDialog({
   course,
+  cascadeDeletesGroups,
   onCancel,
   onDeleted,
 }: {
   course: DeleteCourseTarget;
+  /** True for an admin: deleting the course also deletes its groups and their data. */
+  cascadeDeletesGroups: boolean;
   onCancel: () => void;
   onDeleted: (course: DeleteCourseTarget) => void;
 }) {
@@ -45,11 +50,12 @@ export function DeleteCourseDialog({
       onCancel={onCancel}
       onConfirm={() => void confirm()}
     >
-      {course.groupCount > 0 ? (
+      {cascadeDeletesGroups ? (
         <Alert type="error" role="note">
-          Usunięcie przedmiotu „{course.name}” usunie także{' '}
-          {groupCountAccusative(course.groupCount)} wraz ze studentami i punktami. Tej operacji nie
-          można cofnąć.
+          {course.groupCount > 0
+            ? `Usunięcie przedmiotu „${course.name}” usunie także ${groupCountAccusative(course.groupCount)} wraz ze studentami i punktami. `
+            : `Usunięcie przedmiotu „${course.name}” usunie także wszystkie przypisane do niego grupy (jeśli są) wraz ze studentami i punktami. `}
+          Tej operacji nie można cofnąć.
         </Alert>
       ) : (
         <p>Usunąć przedmiot „{course.name}”? Tej operacji nie można cofnąć.</p>

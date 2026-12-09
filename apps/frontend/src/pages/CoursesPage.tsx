@@ -235,6 +235,7 @@ export function CoursesPage() {
       {dialog?.type === 'delete' && (
         <DeleteCourseDialog
           course={dialog.course}
+          cascadeDeletesGroups={isAdmin}
           onCancel={() => setDialog(null)}
           onDeleted={handleDeleted}
         />

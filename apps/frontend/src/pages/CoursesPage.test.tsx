@@ -198,6 +198,36 @@ describe('CoursesPage', () => {
     expect(rowOf('Metody statystyczne')).toBeTruthy();
   });
 
+  it('warns an admin about the cascade even when the listed group count is zero', async () => {
+    mockApi({ 'GET /api/courses': [() => jsonResponse(200, [ms])] });
+    renderPage(admin);
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Usuń przedmiot Metody statystyczne' }),
+    );
+
+    expect(within(screen.getByRole('dialog')).getByRole('note').textContent).toBe(
+      'Usunięcie przedmiotu „Metody statystyczne” usunie także wszystkie przypisane do niego grupy (jeśli są) wraz ze studentami i punktami. Tej operacji nie można cofnąć.',
+    );
+  });
+
+  it('does not show the cascade warning to a lecturer, who can delete only an empty course', async () => {
+    mockApi({ 'GET /api/courses': [() => jsonResponse(200, [ms])] });
+    renderPage(lecturer);
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Usuń przedmiot Metody statystyczne' }),
+    );
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).queryByRole('note')).toBeNull();
+    expect(
+      within(dialog).getByText(
+        'Usunąć przedmiot „Metody statystyczne”? Tej operacji nie można cofnąć.',
+      ),
+    ).toBeTruthy();
+  });
+
   it('warns an admin about the cascade and removes the course', async () => {
     mockApi({
       'GET /api/courses': [() => jsonResponse(200, [po, ms])],
