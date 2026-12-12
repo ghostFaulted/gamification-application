@@ -13,13 +13,18 @@ import {
   DuplicateCourseCodeError,
   GroupsRepository,
   UsersRepository,
+  resolveActivityRewardUpdate,
+  type ActivityTemplateRecord,
   type BulkInsertStudentsResult,
   type CourseRecord,
+  type CreateActivityTemplateData,
   type CreateCourseData,
+  type CreateGroupActivityData,
   type CreateGroupData,
   type DeleteCourseOptions,
   type FindGroupCatalogFilter,
   type FindGroupsFilter,
+  type GroupActivityRecord,
   type GroupCatalogRecord,
   type GroupRecord,
   type GroupStudentRecord,
@@ -28,7 +33,9 @@ import {
   type GroupPointTransactionRecord,
   type GroupPointsSnapshot,
   type InsertPointTransactionData,
+  type UpdateActivityTemplateData,
   type UpdateCourseData,
+  type UpdateGroupActivityData,
   type UpdateGroupData,
   type User,
   type UserSummary,
@@ -67,6 +74,8 @@ const EMPTY_LECTURER_COURSE_ID = '77777777-7777-4777-8777-777777777777';
 /** Owned by LECTURER. */
 const GROUP_ID = '55555555-5555-4555-8555-555555555555';
 /** Member of GROUP_ID so award-points returns 201 for staff. */
+const ACTIVITY_ID = '88888888-8888-4888-8888-888888888888';
+const TEMPLATE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const MEMBER_STUDENT_ID = STUDENT.id;
 
 type Actor = 'anonymous' | Role;
@@ -125,6 +134,8 @@ class FakeGroupsRepository extends GroupsRepository {
   private groups = new Map<string, StoredGroup>();
   /** studentId set per groupId — enough for award-points membership checks. */
   private members = new Map<string, Set<string>>();
+  private activities = new Map<string, Omit<GroupActivityRecord, 'awardCount'>>();
+  private templates = new Map<string, ActivityTemplateRecord>();
 
   reset(): void {
     const now = new Date();
@@ -178,6 +189,38 @@ class FakeGroupsRepository extends GroupsRepository {
       ],
     ]);
     this.members = new Map([[GROUP_ID, new Set([MEMBER_STUDENT_ID])]]);
+    this.activities = new Map([
+      [
+        ACTIVITY_ID,
+        {
+          id: ACTIVITY_ID,
+          groupId: GROUP_ID,
+          name: 'Lab 1',
+          description: null,
+          rewardType: 'points',
+          points: 5,
+          badgeName: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
+    ]);
+    this.templates = new Map([
+      [
+        TEMPLATE_ID,
+        {
+          id: TEMPLATE_ID,
+          name: 'Szablon aktywności',
+          description: null,
+          rewardType: 'points',
+          points: 3,
+          badgeName: null,
+          createdBy: LECTURER.id,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
+    ]);
   }
 
   private hydrateCourse(course: StoredCourse): CourseRecord {
@@ -372,32 +415,111 @@ class FakeGroupsRepository extends GroupsRepository {
     };
   }
 
-  findGroupActivities(): never {
-    throw new Error('Not used in these tests');
+  async findGroupActivities(groupId: string): Promise<GroupActivityRecord[]> {
+    return [...this.activities.values()]
+      .filter((activity) => activity.groupId === groupId)
+      .map((activity) => ({ ...activity, awardCount: 0 }));
   }
-  createGroupActivity(): never {
-    throw new Error('Not used in these tests');
+
+  async createGroupActivity(data: CreateGroupActivityData): Promise<GroupActivityRecord> {
+    const now = new Date();
+    const activity: Omit<GroupActivityRecord, 'awardCount'> = {
+      id: randomUUID(),
+      groupId: data.groupId,
+      name: data.name,
+      description: data.description,
+      rewardType: data.rewardType,
+      points: data.points,
+      badgeName: data.badgeName,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.activities.set(activity.id, activity);
+    return { ...activity, awardCount: 0 };
   }
-  updateGroupActivity(): never {
-    throw new Error('Not used in these tests');
+
+  async updateGroupActivity(
+    groupId: string,
+    activityId: string,
+    data: UpdateGroupActivityData,
+  ): Promise<GroupActivityRecord | null> {
+    const existing = this.activities.get(activityId);
+    if (!existing || existing.groupId !== groupId) {
+      return null;
+    }
+    const resolved = resolveActivityRewardUpdate(existing, data);
+    const updated: Omit<GroupActivityRecord, 'awardCount'> = {
+      ...existing,
+      name: data.name ?? existing.name,
+      description: data.description !== undefined ? data.description : existing.description,
+      rewardType: resolved.rewardType,
+      points: resolved.points,
+      badgeName: resolved.badgeName,
+      updatedAt: new Date(),
+    };
+    this.activities.set(activityId, updated);
+    return { ...updated, awardCount: 0 };
   }
-  deleteGroupActivity(): never {
-    throw new Error('Not used in these tests');
+
+  async deleteGroupActivity(groupId: string, activityId: string): Promise<boolean> {
+    const existing = this.activities.get(activityId);
+    if (!existing || existing.groupId !== groupId) {
+      return false;
+    }
+    return this.activities.delete(activityId);
   }
-  findActivityTemplates(): never {
-    throw new Error('Not used in these tests');
+
+  async findActivityTemplates(createdBy?: string): Promise<ActivityTemplateRecord[]> {
+    return [...this.templates.values()].filter(
+      (template) => createdBy === undefined || template.createdBy === createdBy,
+    );
   }
-  findActivityTemplateById(): never {
-    throw new Error('Not used in these tests');
+
+  async findActivityTemplateById(id: string): Promise<ActivityTemplateRecord | null> {
+    return this.templates.get(id) ?? null;
   }
-  createActivityTemplate(): never {
-    throw new Error('Not used in these tests');
+
+  async createActivityTemplate(data: CreateActivityTemplateData): Promise<ActivityTemplateRecord> {
+    const now = new Date();
+    const template: ActivityTemplateRecord = {
+      id: randomUUID(),
+      name: data.name,
+      description: data.description,
+      rewardType: data.rewardType,
+      points: data.points,
+      badgeName: data.badgeName,
+      createdBy: data.createdBy,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.templates.set(template.id, template);
+    return template;
   }
-  updateActivityTemplate(): never {
-    throw new Error('Not used in these tests');
+
+  async updateActivityTemplate(
+    id: string,
+    data: UpdateActivityTemplateData,
+  ): Promise<ActivityTemplateRecord | null> {
+    const existing = this.templates.get(id);
+    if (!existing) {
+      return null;
+    }
+    const resolved = resolveActivityRewardUpdate(existing, data);
+    const updated: ActivityTemplateRecord = {
+      ...existing,
+      name: data.name ?? existing.name,
+      description: data.description !== undefined ? data.description : existing.description,
+      rewardType: resolved.rewardType,
+      points: resolved.points,
+      badgeName: resolved.badgeName,
+      updatedAt: new Date(),
+    };
+    this.templates.set(id, updated);
+    return updated;
   }
-  deleteActivityTemplate(): never {
-    throw new Error('Not used in these tests');
+
+  async deleteActivityTemplate(id: string): Promise<boolean> {
+    return this.templates.delete(id);
   }
 }
 
@@ -534,6 +656,59 @@ const ROUTES: RouteCase[] = [
     send: (r) => r.get('/api/student/points'),
     expected: { anonymous: 401, student: 200, lecturer: 403, admin: 403 },
   },
+  {
+    route: 'GET /api/groups/:id/activities',
+    send: (r) => r.get(`/api/groups/${GROUP_ID}/activities`),
+    expected: { ...STAFF_ONLY, lecturer: 200, admin: 200 },
+  },
+  {
+    route: 'POST /api/groups/:id/activities',
+    send: (r) =>
+      r
+        .post(`/api/groups/${GROUP_ID}/activities`)
+        .send({ name: 'Lab 2', rewardType: 'points', points: 2 }),
+    expected: { ...STAFF_ONLY, lecturer: 201, admin: 201 },
+  },
+  {
+    route: 'POST /api/groups/:id/activities/from-template',
+    send: (r) =>
+      r.post(`/api/groups/${GROUP_ID}/activities/from-template`).send({ templateId: TEMPLATE_ID }),
+    expected: { ...STAFF_ONLY, lecturer: 201, admin: 201 },
+  },
+  {
+    route: 'PATCH /api/groups/:id/activities/:activityId',
+    send: (r) =>
+      r.patch(`/api/groups/${GROUP_ID}/activities/${ACTIVITY_ID}`).send({ name: 'Lab 1A' }),
+    expected: { ...STAFF_ONLY, lecturer: 200, admin: 200 },
+  },
+  {
+    route: 'DELETE /api/groups/:id/activities/:activityId',
+    send: (r) => r.delete(`/api/groups/${GROUP_ID}/activities/${ACTIVITY_ID}`),
+    expected: { ...STAFF_ONLY, lecturer: 204, admin: 204 },
+  },
+  {
+    route: 'GET /api/activity-templates',
+    send: (r) => r.get('/api/activity-templates'),
+    expected: { ...STAFF_ONLY, lecturer: 200, admin: 200 },
+  },
+  {
+    route: 'POST /api/activity-templates',
+    send: (r) =>
+      r
+        .post('/api/activity-templates')
+        .send({ name: 'Nowy szablon', rewardType: 'badge', badgeName: 'Pionier' }),
+    expected: { ...STAFF_ONLY, lecturer: 201, admin: 201 },
+  },
+  {
+    route: 'PATCH /api/activity-templates/:id',
+    send: (r) => r.patch(`/api/activity-templates/${TEMPLATE_ID}`).send({ name: 'Zmieniony' }),
+    expected: { ...STAFF_ONLY, lecturer: 200, admin: 200 },
+  },
+  {
+    route: 'DELETE /api/activity-templates/:id',
+    send: (r) => r.delete(`/api/activity-templates/${TEMPLATE_ID}`),
+    expected: { ...STAFF_ONLY, lecturer: 204, admin: 204 },
+  },
 ];
 
 /** Routes acting on GROUP_ID: another lecturer must get 403, not the group. */
@@ -546,6 +721,11 @@ const OWNED_GROUP_ROUTES = [
   'POST /api/groups/:id/students/import',
   'POST /api/groups/:id/students/:studentId/points',
   'DELETE /api/groups/:id/students/:studentId',
+  'GET /api/groups/:id/activities',
+  'POST /api/groups/:id/activities',
+  'POST /api/groups/:id/activities/from-template',
+  'PATCH /api/groups/:id/activities/:activityId',
+  'DELETE /api/groups/:id/activities/:activityId',
 ];
 
 interface ExpressLayer {
@@ -737,6 +917,34 @@ describe('Role-based access to every endpoint (e2e)', () => {
       await request(app.getHttpServer()).post('/api/auth/logout').set('Cookie', cookie).expect(200);
 
       await coursesRoute().set('Cookie', cookie).expect(401);
+    });
+  });
+
+  describe('activity template RBAC and ownership', () => {
+    it('isolates templates between lecturers while letting admins manage all of them', async () => {
+      const otherList = await sendAs(
+        OTHER_LECTURER,
+        routeCase('GET /api/activity-templates'),
+      ).expect(200);
+      expect(otherList.body).toEqual([]);
+
+      await sendAs(OTHER_LECTURER, routeCase('PATCH /api/activity-templates/:id')).expect(403);
+      await sendAs(OTHER_LECTURER, routeCase('DELETE /api/activity-templates/:id')).expect(403);
+
+      const otherGroupRes = await request(app.getHttpServer())
+        .post('/api/groups')
+        .set('Cookie', cookieFor(OTHER_LECTURER))
+        .send({ courseId: COURSE_ID, name: 'Grupa innego prowadzącego' })
+        .expect(201);
+
+      await request(app.getHttpServer())
+        .post(`/api/groups/${otherGroupRes.body.id}/activities/from-template`)
+        .set('Cookie', cookieFor(OTHER_LECTURER))
+        .send({ templateId: TEMPLATE_ID })
+        .expect(403);
+
+      const adminList = await sendAs(ADMIN, routeCase('GET /api/activity-templates')).expect(200);
+      expect(adminList.body).toHaveLength(1);
     });
   });
 });
