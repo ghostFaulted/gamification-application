@@ -18,6 +18,23 @@ import {
   type PointTransaction,
 } from './schema/index.js';
 import type { AppDatabase } from './users.repository.js';
+import {
+  createActivityTemplate,
+  createGroupActivity,
+  deleteActivityTemplate,
+  deleteGroupActivity,
+  findActivityTemplateById,
+  findActivityTemplates,
+  findGroupActivities,
+  updateActivityTemplate,
+  updateGroupActivity,
+  type ActivityTemplateRecord,
+  type CreateActivityTemplateData,
+  type CreateGroupActivityData,
+  type GroupActivityRecord,
+  type UpdateActivityTemplateData,
+  type UpdateGroupActivityData,
+} from './activities.repository.js';
 
 export {
   classifyImportedStudents,
@@ -621,6 +638,24 @@ export abstract class GroupsRepository {
     groupId: string,
     logins: readonly string[],
   ): Promise<ImportGroupStudentsResult>;
+  abstract findGroupActivities(groupId: string): Promise<GroupActivityRecord[]>;
+  abstract createGroupActivity(data: CreateGroupActivityData): Promise<GroupActivityRecord>;
+  abstract updateGroupActivity(
+    groupId: string,
+    activityId: string,
+    data: UpdateGroupActivityData,
+  ): Promise<GroupActivityRecord | null>;
+  abstract deleteGroupActivity(groupId: string, activityId: string): Promise<boolean>;
+  abstract findActivityTemplates(createdBy?: string): Promise<ActivityTemplateRecord[]>;
+  abstract findActivityTemplateById(id: string): Promise<ActivityTemplateRecord | null>;
+  abstract createActivityTemplate(
+    data: CreateActivityTemplateData,
+  ): Promise<ActivityTemplateRecord>;
+  abstract updateActivityTemplate(
+    id: string,
+    data: UpdateActivityTemplateData,
+  ): Promise<ActivityTemplateRecord | null>;
+  abstract deleteActivityTemplate(id: string): Promise<boolean>;
 }
 
 @Injectable()
@@ -953,5 +988,48 @@ export class DrizzleGroupsRepository extends GroupsRepository {
   }
   async findStudentPointsSnapshot(studentId: string): Promise<StudentPointsSnapshot> {
     return findStudentPointsSnapshot(studentId);
+  }
+
+  async findGroupActivities(groupId: string): Promise<GroupActivityRecord[]> {
+    return findGroupActivities(groupId);
+  }
+
+  async createGroupActivity(data: CreateGroupActivityData): Promise<GroupActivityRecord> {
+    return createGroupActivity(data);
+  }
+
+  async updateGroupActivity(
+    groupId: string,
+    activityId: string,
+    data: UpdateGroupActivityData,
+  ): Promise<GroupActivityRecord | null> {
+    return updateGroupActivity(groupId, activityId, data);
+  }
+
+  async deleteGroupActivity(groupId: string, activityId: string): Promise<boolean> {
+    return deleteGroupActivity(groupId, activityId);
+  }
+
+  async findActivityTemplates(createdBy?: string): Promise<ActivityTemplateRecord[]> {
+    return findActivityTemplates(createdBy);
+  }
+
+  async findActivityTemplateById(id: string): Promise<ActivityTemplateRecord | null> {
+    return findActivityTemplateById(id);
+  }
+
+  async createActivityTemplate(data: CreateActivityTemplateData): Promise<ActivityTemplateRecord> {
+    return createActivityTemplate(data);
+  }
+
+  async updateActivityTemplate(
+    id: string,
+    data: UpdateActivityTemplateData,
+  ): Promise<ActivityTemplateRecord | null> {
+    return updateActivityTemplate(id, data);
+  }
+
+  async deleteActivityTemplate(id: string): Promise<boolean> {
+    return deleteActivityTemplate(id);
   }
 }

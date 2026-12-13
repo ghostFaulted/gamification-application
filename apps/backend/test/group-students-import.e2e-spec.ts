@@ -125,6 +125,33 @@ class FakeGroupsRepository extends GroupsRepository {
   findStudentPointsSnapshot(): never {
     throw new Error('Not used in these tests');
   }
+  findGroupActivities(): never {
+    throw new Error('Not used in these tests');
+  }
+  createGroupActivity(): never {
+    throw new Error('Not used in these tests');
+  }
+  updateGroupActivity(): never {
+    throw new Error('Not used in these tests');
+  }
+  deleteGroupActivity(): never {
+    throw new Error('Not used in these tests');
+  }
+  findActivityTemplates(): never {
+    throw new Error('Not used in these tests');
+  }
+  findActivityTemplateById(): never {
+    throw new Error('Not used in these tests');
+  }
+  createActivityTemplate(): never {
+    throw new Error('Not used in these tests');
+  }
+  updateActivityTemplate(): never {
+    throw new Error('Not used in these tests');
+  }
+  deleteActivityTemplate(): never {
+    throw new Error('Not used in these tests');
+  }
 }
 
 describe('POST /api/groups/:id/students/import (e2e)', () => {

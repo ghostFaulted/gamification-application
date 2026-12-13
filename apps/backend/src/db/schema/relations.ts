@@ -1,5 +1,8 @@
 import { relations } from 'drizzle-orm';
+import { activityAwards } from './activity-awards.js';
+import { activityTemplates } from './activity-templates.js';
 import { courses } from './courses.js';
+import { groupActivities } from './group-activities.js';
 import { groupStudents } from './group-students.js';
 import { groups } from './groups.js';
 import { pointTransactions } from './point-transactions.js';
@@ -7,6 +10,7 @@ import { users } from './users.js';
 
 export const usersRelations = relations(users, ({ many }) => ({
   createdCourses: many(courses),
+  createdActivityTemplates: many(activityTemplates),
   ledGroups: many(groups),
   groupMemberships: many(groupStudents),
   receivedPointTransactions: many(pointTransactions, {
@@ -14,6 +18,12 @@ export const usersRelations = relations(users, ({ many }) => ({
   }),
   awardedPointTransactions: many(pointTransactions, {
     relationName: 'awardedByPointTransactions',
+  }),
+  receivedActivityAwards: many(activityAwards, {
+    relationName: 'studentActivityAwards',
+  }),
+  awardedActivityAwards: many(activityAwards, {
+    relationName: 'awardedByActivityAwards',
   }),
 }));
 
@@ -35,6 +45,7 @@ export const groupsRelations = relations(groups, ({ one, many }) => ({
     references: [users.id],
   }),
   students: many(groupStudents),
+  activities: many(groupActivities),
   pointTransactions: many(pointTransactions),
 }));
 
@@ -63,5 +74,37 @@ export const pointTransactionsRelations = relations(pointTransactions, ({ one })
     fields: [pointTransactions.awardedBy],
     references: [users.id],
     relationName: 'awardedByPointTransactions',
+  }),
+}));
+
+export const groupActivitiesRelations = relations(groupActivities, ({ one, many }) => ({
+  group: one(groups, {
+    fields: [groupActivities.groupId],
+    references: [groups.id],
+  }),
+  awards: many(activityAwards),
+}));
+
+export const activityAwardsRelations = relations(activityAwards, ({ one }) => ({
+  activity: one(groupActivities, {
+    fields: [activityAwards.activityId],
+    references: [groupActivities.id],
+  }),
+  student: one(users, {
+    fields: [activityAwards.studentId],
+    references: [users.id],
+    relationName: 'studentActivityAwards',
+  }),
+  awardedByUser: one(users, {
+    fields: [activityAwards.awardedBy],
+    references: [users.id],
+    relationName: 'awardedByActivityAwards',
+  }),
+}));
+
+export const activityTemplatesRelations = relations(activityTemplates, ({ one }) => ({
+  creator: one(users, {
+    fields: [activityTemplates.createdBy],
+    references: [users.id],
   }),
 }));

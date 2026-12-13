@@ -7,7 +7,9 @@ import {
 } from '@nestjs/common';
 import type {
   AwardPointsResponse,
+  ActivityTemplateDto,
   CourseDto,
+  GroupActivityDto,
   GroupCatalogItemDto,
   GroupDto,
   GroupStudentDto,
@@ -18,12 +20,16 @@ import type {
 } from '@gamification/shared';
 import type { AuthUserPayload } from '../auth/token.service';
 import {
+  ActivityHasAwardsError,
   CourseHasGroupsError,
   DuplicateCourseCodeError,
   DuplicateGroupNameError,
+  InvalidActivityRewardPatchError,
   GroupNotFoundError,
   GroupsRepository,
+  type ActivityTemplateRecord,
   type CourseRecord,
+  type GroupActivityRecord,
   type GroupCatalogRecord,
   type GroupRecord,
 } from '../db';
@@ -35,6 +41,12 @@ import type {
   ValidatedUpdateCourseInput,
   ValidatedUpdateGroupInput,
 } from './groups.validation';
+
+import type {
+  ValidatedCreateActivityInput,
+  ValidatedCreateFromTemplateInput,
+  ValidatedUpdateActivityInput,
+} from './activities.validation';
 
 function toCourseDto(record: CourseRecord): CourseDto {
   return {
@@ -65,6 +77,35 @@ function toGroupDto(record: GroupRecord): GroupDto {
     semester: record.semester,
     description: record.description,
     studentCount: record.studentCount,
+    createdAt: record.createdAt.toISOString(),
+    updatedAt: record.updatedAt.toISOString(),
+  };
+}
+
+function toGroupActivityDto(record: GroupActivityRecord): GroupActivityDto {
+  return {
+    id: record.id,
+    groupId: record.groupId,
+    name: record.name,
+    description: record.description,
+    rewardType: record.rewardType,
+    points: record.points,
+    badgeName: record.badgeName,
+    awardCount: record.awardCount,
+    createdAt: record.createdAt.toISOString(),
+    updatedAt: record.updatedAt.toISOString(),
+  };
+}
+
+function toActivityTemplateDto(record: ActivityTemplateRecord): ActivityTemplateDto {
+  return {
+    id: record.id,
+    name: record.name,
+    description: record.description,
+    rewardType: record.rewardType,
+    points: record.points,
+    badgeName: record.badgeName,
+    createdBy: record.createdBy,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
   };
@@ -403,6 +444,147 @@ export class GroupsService {
       }
       throw error;
     }
+  }
+
+  async listGroupActivities(actor: AuthUserPayload, groupId: string): Promise<GroupActivityDto[]> {
+    await this.findOwnedOrAdminGroup(actor, groupId);
+    const records = await this.repository.findGroupActivities(groupId);
+    return records.map(toGroupActivityDto);
+  }
+
+  async createGroupActivity(
+    actor: AuthUserPayload,
+    groupId: string,
+    input: ValidatedCreateActivityInput,
+  ): Promise<GroupActivityDto> {
+    await this.findOwnedOrAdminGroup(actor, groupId);
+    const created = await this.repository.createGroupActivity({
+      groupId,
+      name: input.name,
+      description: input.description,
+      rewardType: input.rewardType,
+      points: input.points,
+      badgeName: input.badgeName,
+    });
+    return toGroupActivityDto(created);
+  }
+
+  async createGroupActivityFromTemplate(
+    actor: AuthUserPayload,
+    groupId: string,
+    input: ValidatedCreateFromTemplateInput,
+  ): Promise<GroupActivityDto> {
+    await this.findOwnedOrAdminGroup(actor, groupId);
+    const template = await this.findOwnedOrAdminTemplate(actor, input.templateId);
+    const created = await this.repository.createGroupActivity({
+      groupId,
+      name: input.name ?? template.name,
+      description: input.description !== undefined ? input.description : template.description,
+      rewardType: template.rewardType,
+      points: template.points,
+      badgeName: template.badgeName,
+    });
+    return toGroupActivityDto(created);
+  }
+
+  async updateGroupActivity(
+    actor: AuthUserPayload,
+    groupId: string,
+    activityId: string,
+    input: ValidatedUpdateActivityInput,
+  ): Promise<GroupActivityDto> {
+    await this.findOwnedOrAdminGroup(actor, groupId);
+    try {
+      const updated = await this.repository.updateGroupActivity(groupId, activityId, input);
+      if (!updated) {
+        throw new NotFoundException('Activity not found');
+      }
+      return toGroupActivityDto(updated);
+    } catch (error) {
+      if (error instanceof ActivityHasAwardsError) {
+        throw new ConflictException(error.message);
+      }
+      if (error instanceof InvalidActivityRewardPatchError) {
+        throw new BadRequestException(error.message);
+      }
+      throw error;
+    }
+  }
+
+  async deleteGroupActivity(
+    actor: AuthUserPayload,
+    groupId: string,
+    activityId: string,
+  ): Promise<void> {
+    await this.findOwnedOrAdminGroup(actor, groupId);
+    const deleted = await this.repository.deleteGroupActivity(groupId, activityId);
+    if (!deleted) {
+      throw new NotFoundException('Activity not found');
+    }
+  }
+
+  async listActivityTemplates(actor: AuthUserPayload): Promise<ActivityTemplateDto[]> {
+    const records = await this.repository.findActivityTemplates(
+      actor.role === 'admin' ? undefined : actor.sub,
+    );
+    return records.map(toActivityTemplateDto);
+  }
+
+  async createActivityTemplate(
+    actor: AuthUserPayload,
+    input: ValidatedCreateActivityInput,
+  ): Promise<ActivityTemplateDto> {
+    const created = await this.repository.createActivityTemplate({
+      name: input.name,
+      description: input.description,
+      rewardType: input.rewardType,
+      points: input.points,
+      badgeName: input.badgeName,
+      createdBy: actor.sub,
+    });
+    return toActivityTemplateDto(created);
+  }
+
+  async updateActivityTemplate(
+    actor: AuthUserPayload,
+    templateId: string,
+    input: ValidatedUpdateActivityInput,
+  ): Promise<ActivityTemplateDto> {
+    await this.findOwnedOrAdminTemplate(actor, templateId);
+    try {
+      const updated = await this.repository.updateActivityTemplate(templateId, input);
+      if (!updated) {
+        throw new NotFoundException('Activity template not found');
+      }
+      return toActivityTemplateDto(updated);
+    } catch (error) {
+      if (error instanceof InvalidActivityRewardPatchError) {
+        throw new BadRequestException(error.message);
+      }
+      throw error;
+    }
+  }
+
+  async deleteActivityTemplate(actor: AuthUserPayload, templateId: string): Promise<void> {
+    await this.findOwnedOrAdminTemplate(actor, templateId);
+    const deleted = await this.repository.deleteActivityTemplate(templateId);
+    if (!deleted) {
+      throw new NotFoundException('Activity template not found');
+    }
+  }
+
+  private async findOwnedOrAdminTemplate(
+    actor: AuthUserPayload,
+    templateId: string,
+  ): Promise<ActivityTemplateRecord> {
+    const template = await this.repository.findActivityTemplateById(templateId);
+    if (!template) {
+      throw new NotFoundException('Activity template not found');
+    }
+    if (actor.role !== 'admin' && template.createdBy !== actor.sub) {
+      throw new ForbiddenException('You do not have permission to access this activity template');
+    }
+    return template;
   }
 
   /** Throws 404 for a missing group and 403 when the actor is neither its owner nor an admin. */

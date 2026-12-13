@@ -4,4 +4,7 @@ export * from './courses.js';
 export * from './groups.js';
 export * from './group-students.js';
 export * from './point-transactions.js';
+export * from './group-activities.js';
+export * from './activity-awards.js';
+export * from './activity-templates.js';
 export * from './relations.js';
