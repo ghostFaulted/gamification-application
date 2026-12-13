@@ -1,3 +1,9 @@
 .delete-group__confirm-name {
   margin-top: var(--space-4);
 }
+
+.delete-group__confirm-textarea {
+  resize: vertical;
+  min-height: 4rem;
+  font-family: inherit;
+}

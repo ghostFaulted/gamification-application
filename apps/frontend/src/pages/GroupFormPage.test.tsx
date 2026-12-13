@@ -524,5 +524,56 @@ describe('GroupFormPage', () => {
       fireEvent.change(input, { target: { value: group.name } });
       expect(confirmButton().disabled).toBe(false);
     });
+
+    describe('group names containing line breaks', () => {
+      async function openDeleteFor(name: string) {
+        mockApi({ [`GET /api/groups/${GROUP_ID}`]: [() => jsonResponse(200, { ...group, name })] });
+        renderEdit();
+        await screen.findByRole('heading', { name: 'Edycja grupy' });
+        fireEvent.click(screen.getByRole('button', { name: 'Usuń grupę' }));
+        const field = (await screen.findByLabelText(CONFIRM_LABEL)) as
+          HTMLInputElement | HTMLTextAreaElement;
+        return field;
+      }
+
+      it.each([
+        ['LF', 'Grupa\nA'],
+        ['CRLF', 'Grupa\r\nA'],
+        ['CR', 'Grupa\rA'],
+      ])(
+        'uses a multiline field for a name with %s and enables "Usuń" on the exact name',
+        async (_kind, name) => {
+          const field = await openDeleteFor(name);
+
+          expect(field.tagName).toBe('TEXTAREA');
+          expect(confirmButton().disabled).toBe(true);
+
+          // Like a browser, the field reports typed line breaks as LF.
+          fireEvent.change(field, { target: { value: 'Grupa\n' } });
+          expect(confirmButton().disabled).toBe(true);
+          fireEvent.change(field, { target: { value: 'grupa\na' } });
+          expect(confirmButton().disabled).toBe(true);
+          fireEvent.change(field, { target: { value: 'Grupa\nA ' } });
+          expect(confirmButton().disabled).toBe(true);
+
+          fireEvent.change(field, { target: { value: 'Grupa\nA' } });
+          expect(confirmButton().disabled).toBe(false);
+        },
+      );
+
+      it('does not delete a group with a line break in its name on Enter in the multiline field', async () => {
+        const name = 'Grupa\nA';
+        const field = await openDeleteFor(name);
+
+        fireEvent.keyDown(field, { key: 'Enter' });
+        expect(confirmButton().disabled).toBe(true);
+        expect(screen.getByRole('dialog', { name: 'Usuń grupę' })).toBeTruthy();
+      });
+
+      it('keeps the single-line field for names without line breaks', async () => {
+        const field = await openDeleteFor(group.name);
+        expect(field.tagName).toBe('INPUT');
+      });
+    });
   });
 });
