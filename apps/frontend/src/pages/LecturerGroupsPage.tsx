@@ -4,7 +4,6 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { userFacingApiError } from '../api/client';
 import { fetchGroups } from '../api/groups';
 import { useAuth } from '../auth/AuthContext';
-import { DeleteGroupDialog, type DeleteGroupTarget } from '../components/DeleteGroupDialog';
 import { Alert, Button, ButtonLink } from '../components/ui';
 import { SpinnerIcon, UsersIcon } from '../components/ui/icons';
 import {
@@ -34,9 +33,8 @@ export function LecturerGroupsPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const [state, setState] = useState<LoadState>({ status: 'loading' });
-  // Bumped by "Spróbuj ponownie" or after a delete, to load the list again.
+  // Bumped by "Spróbuj ponownie" to load the list again.
   const [attempt, setAttempt] = useState(0);
-  const [pendingDelete, setPendingDelete] = useState<DeleteGroupTarget | null>(null);
   const toast = (location.state as ListLocationState | null)?.toast ?? null;
 
   useEffect(() => {
@@ -63,12 +61,6 @@ export function LecturerGroupsPage() {
 
   function retry() {
     setState({ status: 'loading' });
-    setAttempt((n) => n + 1);
-  }
-
-  function handleDeleted(name: string) {
-    setPendingDelete(null);
-    navigate('.', { replace: true, state: { toast: `Usunięto grupę „${name}”.` } });
     setAttempt((n) => n + 1);
   }
 
@@ -133,7 +125,7 @@ export function LecturerGroupsPage() {
         <ul className="groups__list" aria-label="Lista grup">
           {state.groups.map((group) => (
             <li key={group.id}>
-              <GroupCard group={group} onDelete={() => setPendingDelete(group)} />
+              <GroupCard group={group} />
             </li>
           ))}
         </ul>
@@ -143,14 +135,6 @@ export function LecturerGroupsPage() {
         Listę uczestników zaimportujesz z pliku CSV: kolumna login albo eksport ocen z Moodle (Numer
         ID i E-mail).
       </Alert>
-
-      {pendingDelete && (
-        <DeleteGroupDialog
-          group={pendingDelete}
-          onCancel={() => setPendingDelete(null)}
-          onDeleted={handleDeleted}
-        />
-      )}
     </main>
   );
 }
@@ -159,7 +143,7 @@ function isCardChrome(target: EventTarget | null): boolean {
   return target instanceof Element && Boolean(target.closest('a, button'));
 }
 
-function GroupCard({ group, onDelete }: { group: GroupDto; onDelete: () => void }) {
+function GroupCard({ group }: { group: GroupDto }) {
   const navigate = useNavigate();
   const detailsPath = groupPath(group.id);
   const course = group.courseCode ? `${group.courseName} (${group.courseCode})` : group.courseName;
@@ -189,14 +173,6 @@ function GroupCard({ group, onDelete }: { group: GroupDto; onDelete: () => void 
           >
             Edytuj
           </ButtonLink>
-          <Button
-            variant="danger-secondary"
-            className="group-card__edit"
-            aria-label={`Usuń grupę ${group.name}`}
-            onClick={onDelete}
-          >
-            Usuń
-          </Button>
         </div>
       </div>
       <p className="group-card__meta">{meta}</p>
