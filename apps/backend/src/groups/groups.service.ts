@@ -7,7 +7,9 @@ import {
 } from '@nestjs/common';
 import type {
   AwardPointsResponse,
+  ActivityAwardDto,
   ActivityTemplateDto,
+  BulkActivityAwardReport,
   CourseDto,
   GroupActivityDto,
   GroupCatalogItemDto,
@@ -20,13 +22,18 @@ import type {
 } from '@gamification/shared';
 import type { AuthUserPayload } from '../auth/token.service';
 import {
+  ActivityAwardNotFoundError,
   ActivityHasAwardsError,
+  ActivityNotFoundError,
+  BadgeActivityOverridePointsError,
   CourseHasGroupsError,
+  UnknownStudentIdsError,
   DuplicateCourseCodeError,
   DuplicateGroupNameError,
   InvalidActivityRewardPatchError,
   GroupNotFoundError,
   GroupsRepository,
+  type ActivityAwardRecord,
   type ActivityTemplateRecord,
   type CourseRecord,
   type GroupActivityRecord,
@@ -43,8 +50,10 @@ import type {
 } from './groups.validation';
 
 import type {
+  ValidatedBulkActivityAwardInput,
   ValidatedCreateActivityInput,
   ValidatedCreateFromTemplateInput,
+  ValidatedUpdateActivityAwardInput,
   ValidatedUpdateActivityInput,
 } from './activities.validation';
 
@@ -95,6 +104,35 @@ function toGroupActivityDto(record: GroupActivityRecord): GroupActivityDto {
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
   };
+}
+
+function toActivityAwardDto(record: ActivityAwardRecord): ActivityAwardDto {
+  return {
+    id: record.id,
+    activityId: record.activityId,
+    studentId: record.studentId,
+    studentLogin: record.studentLogin,
+    overridePoints: record.overridePoints,
+    effectivePoints: record.effectivePoints,
+    awardedBy: record.awardedBy,
+    awardedByLogin: record.awardedByLogin,
+    createdAt: record.createdAt.toISOString(),
+    updatedAt: record.updatedAt.toISOString(),
+  };
+}
+
+/** Maps activity-award repository errors to HTTP errors; rethrows anything else. */
+function rethrowActivityAwardError(error: unknown): never {
+  if (error instanceof ActivityNotFoundError || error instanceof ActivityAwardNotFoundError) {
+    throw new NotFoundException(error.message);
+  }
+  if (error instanceof BadgeActivityOverridePointsError) {
+    throw new ConflictException(error.message);
+  }
+  if (error instanceof UnknownStudentIdsError) {
+    throw new BadRequestException(error.message);
+  }
+  throw error;
 }
 
 function toActivityTemplateDto(record: ActivityTemplateRecord): ActivityTemplateDto {
@@ -520,6 +558,63 @@ export class GroupsService {
     const deleted = await this.repository.deleteGroupActivity(groupId, activityId);
     if (!deleted) {
       throw new NotFoundException('Activity not found');
+    }
+  }
+
+  async bulkAwardActivity(
+    actor: AuthUserPayload,
+    groupId: string,
+    activityId: string,
+    input: ValidatedBulkActivityAwardInput,
+  ): Promise<BulkActivityAwardReport> {
+    await this.findOwnedOrAdminGroup(actor, groupId);
+    try {
+      return await this.repository.bulkAwardActivity({
+        groupId,
+        activityId,
+        studentIds: input.studentIds,
+        overridePoints: input.overridePoints,
+        overwriteExisting: input.overwriteExisting,
+        awardedBy: actor.sub,
+      });
+    } catch (error) {
+      rethrowActivityAwardError(error);
+    }
+  }
+
+  async updateActivityAward(
+    actor: AuthUserPayload,
+    groupId: string,
+    activityId: string,
+    studentId: string,
+    input: ValidatedUpdateActivityAwardInput,
+  ): Promise<ActivityAwardDto> {
+    await this.findOwnedOrAdminGroup(actor, groupId);
+    try {
+      const updated = await this.repository.updateActivityAward({
+        groupId,
+        activityId,
+        studentId,
+        overridePoints: input.overridePoints,
+        awardedBy: actor.sub,
+      });
+      return toActivityAwardDto(updated);
+    } catch (error) {
+      rethrowActivityAwardError(error);
+    }
+  }
+
+  async deleteActivityAward(
+    actor: AuthUserPayload,
+    groupId: string,
+    activityId: string,
+    studentId: string,
+  ): Promise<void> {
+    await this.findOwnedOrAdminGroup(actor, groupId);
+    try {
+      await this.repository.deleteActivityAward(groupId, activityId, studentId);
+    } catch (error) {
+      rethrowActivityAwardError(error);
     }
   }
 

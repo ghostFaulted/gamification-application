@@ -1,14 +1,19 @@
 import type { ActivityRewardType } from '@gamification/shared';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { db } from './client.js';
 import {
   activityAwards,
   activityTemplates,
   groupActivities,
+  groupStudents,
+  users,
   type ActivityTemplate,
   type GroupActivity,
 } from './schema/index.js';
 import type { AppDatabase } from './users.repository.js';
+
+type QueryExecutor = Pick<AppDatabase, 'select'>;
 
 export interface GroupActivityRecord extends GroupActivity {
   awardCount: number;
@@ -75,6 +80,72 @@ export class InvalidActivityRewardPatchError extends Error {
     super(message);
     this.name = 'InvalidActivityRewardPatchError';
   }
+}
+
+export class ActivityNotFoundError extends Error {
+  constructor() {
+    super('Activity not found');
+    this.name = 'ActivityNotFoundError';
+  }
+}
+
+export class ActivityAwardNotFoundError extends Error {
+  constructor() {
+    super('Activity award not found');
+    this.name = 'ActivityAwardNotFoundError';
+  }
+}
+
+export class BadgeActivityOverridePointsError extends Error {
+  constructor() {
+    super('overridePoints must be null for a badge activity');
+    this.name = 'BadgeActivityOverridePointsError';
+  }
+}
+
+export class UnknownStudentIdsError extends Error {
+  constructor(readonly studentIds: string[]) {
+    super(`Unknown student ids: ${studentIds.join(', ')}`);
+    this.name = 'UnknownStudentIdsError';
+  }
+}
+
+export interface BulkAwardActivityData {
+  groupId: string;
+  activityId: string;
+  /** Deduplicated, lowercased ids in request order. */
+  studentIds: string[];
+  overridePoints: number | null;
+  overwriteExisting: boolean;
+  awardedBy: string;
+}
+
+export interface BulkAwardActivityResult {
+  awardedLogins: string[];
+  updatedLogins: string[];
+  alreadyAwardedLogins: string[];
+  notInGroupLogins: string[];
+}
+
+export interface UpdateActivityAwardData {
+  groupId: string;
+  activityId: string;
+  studentId: string;
+  overridePoints: number | null;
+  awardedBy: string;
+}
+
+export interface ActivityAwardRecord {
+  id: string;
+  activityId: string;
+  studentId: string;
+  studentLogin: string;
+  overridePoints: number | null;
+  effectivePoints: number | null;
+  awardedBy: string | null;
+  awardedByLogin: string | null;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 export function resolveActivityRewardUpdate(
@@ -256,6 +327,203 @@ export async function deleteGroupActivity(
     .where(and(eq(groupActivities.id, activityId), eq(groupActivities.groupId, groupId)))
     .returning({ id: groupActivities.id });
   return rows.length > 0;
+}
+
+/**
+ * Locks the activity row FOR SHARE so its rewardType cannot change (updateGroupActivity takes
+ * FOR UPDATE) while awards are written in the same transaction.
+ */
+async function lockGroupActivity(
+  executor: QueryExecutor,
+  groupId: string,
+  activityId: string,
+): Promise<{ rewardType: ActivityRewardType }> {
+  const [activity] = await executor
+    .select({ rewardType: groupActivities.rewardType })
+    .from(groupActivities)
+    .where(and(eq(groupActivities.id, activityId), eq(groupActivities.groupId, groupId)))
+    .for('share');
+  if (!activity) {
+    throw new ActivityNotFoundError();
+  }
+  return activity;
+}
+
+async function findActivityAward(
+  executor: QueryExecutor,
+  activityId: string,
+  studentId: string,
+): Promise<ActivityAwardRecord | null> {
+  const students = alias(users, 'award_students');
+  const awardedByUsers = alias(users, 'awarded_by_users');
+  const [row] = await executor
+    .select({
+      id: activityAwards.id,
+      activityId: activityAwards.activityId,
+      studentId: activityAwards.studentId,
+      studentLogin: students.login,
+      overridePoints: activityAwards.overridePoints,
+      activityPoints: groupActivities.points,
+      awardedBy: activityAwards.awardedBy,
+      awardedByLogin: awardedByUsers.login,
+      createdAt: activityAwards.createdAt,
+      updatedAt: activityAwards.updatedAt,
+    })
+    .from(activityAwards)
+    .innerJoin(students, eq(activityAwards.studentId, students.id))
+    .innerJoin(groupActivities, eq(activityAwards.activityId, groupActivities.id))
+    .leftJoin(awardedByUsers, eq(activityAwards.awardedBy, awardedByUsers.id))
+    .where(and(eq(activityAwards.activityId, activityId), eq(activityAwards.studentId, studentId)))
+    .limit(1);
+  if (!row) {
+    return null;
+  }
+  const { activityPoints, ...award } = row;
+  const overridePoints = award.overridePoints !== null ? Number(award.overridePoints) : null;
+  const basePoints = activityPoints !== null ? Number(activityPoints) : null;
+  return { ...award, overridePoints, effectivePoints: overridePoints ?? basePoints };
+}
+
+/**
+ * Gives one award to many students. Existing awards are skipped, or overwritten
+ * (override_points, awarded_by, updated_at) when overwriteExisting is set.
+ */
+export async function bulkAwardActivity(
+  data: BulkAwardActivityData,
+  database: AppDatabase = db,
+): Promise<BulkAwardActivityResult> {
+  return database.transaction(async (tx) => {
+    const activity = await lockGroupActivity(tx, data.groupId, data.activityId);
+    if (activity.rewardType === 'badge' && data.overridePoints !== null) {
+      throw new BadgeActivityOverridePointsError();
+    }
+
+    const found = await tx
+      .select({ id: users.id, login: users.login })
+      .from(users)
+      .where(inArray(users.id, data.studentIds));
+    const loginById = new Map(found.map((row) => [row.id, row.login]));
+    const unknownIds = data.studentIds.filter((id) => !loginById.has(id));
+    if (unknownIds.length > 0) {
+      throw new UnknownStudentIdsError(unknownIds);
+    }
+
+    // FOR SHARE keeps a concurrent removal from the group from slipping past this check.
+    const memberRows = await tx
+      .select({ studentId: groupStudents.studentId })
+      .from(groupStudents)
+      .where(
+        and(
+          eq(groupStudents.groupId, data.groupId),
+          inArray(groupStudents.studentId, data.studentIds),
+        ),
+      )
+      .for('share');
+    const memberIds = new Set(memberRows.map((row) => row.studentId));
+    const members = data.studentIds.filter((id) => memberIds.has(id));
+
+    const inserted = new Set<string>();
+    const updated = new Set<string>();
+    if (members.length > 0) {
+      // Sorted, not request order: overlapping concurrent requests then lock rows in the same
+      // order and wait on each other instead of deadlocking (40P01).
+      const values = [...members].sort().map((studentId) => ({
+        activityId: data.activityId,
+        studentId,
+        awardedBy: data.awardedBy,
+        overridePoints: data.overridePoints,
+      }));
+      const insert = tx.insert(activityAwards).values(values);
+      if (data.overwriteExisting) {
+        const rows = await insert
+          .onConflictDoUpdate({
+            target: [activityAwards.activityId, activityAwards.studentId],
+            set: {
+              overridePoints: data.overridePoints,
+              awardedBy: data.awardedBy,
+              updatedAt: new Date(),
+            },
+          })
+          // xmax = 0 only for rows this statement inserted; updated rows carry our xid.
+          .returning({ studentId: activityAwards.studentId, isNew: sql<boolean>`(xmax = 0)` });
+        for (const row of rows) {
+          (row.isNew ? inserted : updated).add(row.studentId);
+        }
+      } else {
+        const rows = await insert
+          .onConflictDoNothing({ target: [activityAwards.activityId, activityAwards.studentId] })
+          .returning({ studentId: activityAwards.studentId });
+        for (const row of rows) {
+          inserted.add(row.studentId);
+        }
+      }
+    }
+
+    const loginsOf = (ids: string[]) => ids.map((id) => loginById.get(id)!);
+    return {
+      awardedLogins: loginsOf(members.filter((id) => inserted.has(id))),
+      updatedLogins: loginsOf(members.filter((id) => updated.has(id))),
+      alreadyAwardedLogins: loginsOf(members.filter((id) => !inserted.has(id) && !updated.has(id))),
+      notInGroupLogins: loginsOf(data.studentIds.filter((id) => !memberIds.has(id))),
+    };
+  });
+}
+
+/** Changes override_points of one award; awarded_by becomes the editing user. */
+export async function updateActivityAward(
+  data: UpdateActivityAwardData,
+  database: AppDatabase = db,
+): Promise<ActivityAwardRecord> {
+  return database.transaction(async (tx) => {
+    const activity = await lockGroupActivity(tx, data.groupId, data.activityId);
+    if (activity.rewardType === 'badge' && data.overridePoints !== null) {
+      throw new BadgeActivityOverridePointsError();
+    }
+
+    const rows = await tx
+      .update(activityAwards)
+      .set({
+        overridePoints: data.overridePoints,
+        awardedBy: data.awardedBy,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(activityAwards.activityId, data.activityId),
+          eq(activityAwards.studentId, data.studentId),
+        ),
+      )
+      .returning({ id: activityAwards.id });
+    if (rows.length === 0) {
+      throw new ActivityAwardNotFoundError();
+    }
+
+    const award = await findActivityAward(tx, data.activityId, data.studentId);
+    if (!award) {
+      throw new ActivityAwardNotFoundError();
+    }
+    return award;
+  });
+}
+
+export async function deleteActivityAward(
+  groupId: string,
+  activityId: string,
+  studentId: string,
+  database: AppDatabase = db,
+): Promise<void> {
+  await database.transaction(async (tx) => {
+    await lockGroupActivity(tx, groupId, activityId);
+    const rows = await tx
+      .delete(activityAwards)
+      .where(
+        and(eq(activityAwards.activityId, activityId), eq(activityAwards.studentId, studentId)),
+      )
+      .returning({ id: activityAwards.id });
+    if (rows.length === 0) {
+      throw new ActivityAwardNotFoundError();
+    }
+  });
 }
 
 export async function findActivityTemplates(

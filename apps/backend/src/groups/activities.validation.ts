@@ -1,10 +1,14 @@
 import { BadRequestException } from '@nestjs/common';
 import {
   ACTIVITY_REWARD_TYPES,
+  MAX_ACTIVITY_AWARD_OVERRIDE_POINTS,
+  MAX_BULK_ACTIVITY_AWARDS,
   type ActivityRewardType,
+  type BulkActivityAwardRequest,
   type CreateActivityTemplateRequest,
   type CreateGroupActivityFromTemplateRequest,
   type CreateGroupActivityRequest,
+  type UpdateActivityAwardRequest,
   type UpdateActivityTemplateRequest,
   type UpdateGroupActivityRequest,
 } from '@gamification/shared';
@@ -33,6 +37,17 @@ export interface ValidatedCreateFromTemplateInput {
   templateId: string;
   name?: string;
   description?: string | null;
+}
+
+export interface ValidatedBulkActivityAwardInput {
+  /** Deduplicated, lowercased ids in request order. */
+  studentIds: string[];
+  overridePoints: number | null;
+  overwriteExisting: boolean;
+}
+
+export interface ValidatedUpdateActivityAwardInput {
+  overridePoints: number | null;
 }
 
 function assertPlainObject(body: unknown): Record<string, unknown> {
@@ -211,6 +226,64 @@ export function parseCreateFromTemplateBody(rawBody: unknown): ValidatedCreateFr
   }
 
   return result;
+}
+
+function parseOverridePoints(value: unknown): number | null {
+  if (value === null) {
+    return null;
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new BadRequestException('overridePoints must be a finite number or null');
+  }
+  if (value < 0 || value > MAX_ACTIVITY_AWARD_OVERRIDE_POINTS) {
+    throw new BadRequestException(
+      `overridePoints must be between 0 and ${MAX_ACTIVITY_AWARD_OVERRIDE_POINTS}`,
+    );
+  }
+  const roundedCents = Math.round(value * 100);
+  if (roundedCents / 100 !== value) {
+    throw new BadRequestException('overridePoints must have at most 2 decimal places');
+  }
+  return roundedCents / 100;
+}
+
+export function parseBulkActivityAwardBody(rawBody: unknown): ValidatedBulkActivityAwardInput {
+  const body = assertPlainObject(rawBody) as Partial<
+    Record<keyof BulkActivityAwardRequest, unknown>
+  >;
+
+  if (!Array.isArray(body.studentIds) || body.studentIds.length === 0) {
+    throw new BadRequestException('studentIds must be a non-empty array');
+  }
+  if (body.studentIds.length > MAX_BULK_ACTIVITY_AWARDS) {
+    throw new BadRequestException(
+      `studentIds must not contain more than ${MAX_BULK_ACTIVITY_AWARDS} entries`,
+    );
+  }
+  const studentIds = Array.from(
+    new Set(body.studentIds.map((id: unknown) => parseUuid(id, 'studentIds[]'))),
+  );
+
+  if (body.overwriteExisting !== undefined && typeof body.overwriteExisting !== 'boolean') {
+    throw new BadRequestException('overwriteExisting must be a boolean');
+  }
+
+  return {
+    studentIds,
+    overridePoints:
+      body.overridePoints === undefined ? null : parseOverridePoints(body.overridePoints),
+    overwriteExisting: body.overwriteExisting === true,
+  };
+}
+
+export function parseUpdateActivityAwardBody(rawBody: unknown): ValidatedUpdateActivityAwardInput {
+  const body = assertPlainObject(rawBody) as Partial<
+    Record<keyof UpdateActivityAwardRequest, unknown>
+  >;
+  if (body.overridePoints === undefined) {
+    throw new BadRequestException('overridePoints is required (number or null)');
+  }
+  return { overridePoints: parseOverridePoints(body.overridePoints) };
 }
 
 export function parseCreateTemplateBody(rawBody: unknown): ValidatedCreateActivityInput {

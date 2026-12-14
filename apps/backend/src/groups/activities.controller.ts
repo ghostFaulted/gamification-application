@@ -12,13 +12,19 @@ import {
   UnsupportedMediaTypeException,
   UseGuards,
 } from '@nestjs/common';
-import type { GroupActivityDto } from '@gamification/shared';
+import type {
+  ActivityAwardDto,
+  BulkActivityAwardReport,
+  GroupActivityDto,
+} from '@gamification/shared';
 import { Auth } from '../auth/auth.decorator';
 import type { AuthenticatedRequest } from '../auth/jwt-auth.guard';
 import type { AuthUserPayload } from '../auth/token.service';
 import {
+  parseBulkActivityAwardBody,
   parseCreateActivityBody,
   parseCreateFromTemplateBody,
+  parseUpdateActivityAwardBody,
   parseUpdateActivityBody,
 } from './activities.validation';
 import { GroupAccessGuard } from './group-access.guard';
@@ -104,5 +110,61 @@ export class ActivitiesController {
     const groupId = parseUuid(rawId, 'id');
     const activityId = parseUuid(rawActivityId, 'activityId');
     return this.groupsService.deleteGroupActivity(requireUser(req), groupId, activityId);
+  }
+
+  @Post(':activityId/awards')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(GroupAccessGuard)
+  awardActivity(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') rawId: string,
+    @Param('activityId') rawActivityId: string,
+  ): Promise<BulkActivityAwardReport> {
+    if (!req.is('application/json')) {
+      throw new UnsupportedMediaTypeException('Content-Type must be application/json');
+    }
+    const groupId = parseUuid(rawId, 'id');
+    const activityId = parseUuid(rawActivityId, 'activityId');
+    const input = parseBulkActivityAwardBody(req.body);
+    return this.groupsService.bulkAwardActivity(requireUser(req), groupId, activityId, input);
+  }
+
+  @Patch(':activityId/awards/:studentId')
+  @UseGuards(GroupAccessGuard)
+  updateAward(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') rawId: string,
+    @Param('activityId') rawActivityId: string,
+    @Param('studentId') rawStudentId: string,
+  ): Promise<ActivityAwardDto> {
+    if (!req.is('application/json')) {
+      throw new UnsupportedMediaTypeException('Content-Type must be application/json');
+    }
+    const groupId = parseUuid(rawId, 'id');
+    const activityId = parseUuid(rawActivityId, 'activityId');
+    const studentId = parseUuid(rawStudentId, 'studentId');
+    const input = parseUpdateActivityAwardBody(req.body);
+    return this.groupsService.updateActivityAward(
+      requireUser(req),
+      groupId,
+      activityId,
+      studentId,
+      input,
+    );
+  }
+
+  @Delete(':activityId/awards/:studentId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @UseGuards(GroupAccessGuard)
+  deleteAward(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') rawId: string,
+    @Param('activityId') rawActivityId: string,
+    @Param('studentId') rawStudentId: string,
+  ): Promise<void> {
+    const groupId = parseUuid(rawId, 'id');
+    const activityId = parseUuid(rawActivityId, 'activityId');
+    const studentId = parseUuid(rawStudentId, 'studentId');
+    return this.groupsService.deleteActivityAward(requireUser(req), groupId, activityId, studentId);
   }
 }

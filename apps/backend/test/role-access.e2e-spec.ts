@@ -9,12 +9,18 @@ import { AUTH_COOKIE_NAME, getJwtSecret } from '../src/auth/auth.constants';
 import { RevokedTokensRepository } from '../src/auth/revoked-tokens.repository';
 import { TokenService } from '../src/auth/token.service';
 import {
+  ActivityAwardNotFoundError,
+  ActivityNotFoundError,
   CourseHasGroupsError,
   DuplicateCourseCodeError,
   GroupsRepository,
   UsersRepository,
   resolveActivityRewardUpdate,
+  type ActivityAwardRecord,
   type ActivityTemplateRecord,
+  type BulkAwardActivityData,
+  type BulkAwardActivityResult,
+  type UpdateActivityAwardData,
   type BulkInsertStudentsResult,
   type CourseRecord,
   type CreateActivityTemplateData,
@@ -136,6 +142,8 @@ class FakeGroupsRepository extends GroupsRepository {
   private members = new Map<string, Set<string>>();
   private activities = new Map<string, Omit<GroupActivityRecord, 'awardCount'>>();
   private templates = new Map<string, ActivityTemplateRecord>();
+  /** Awarded student ids per activity id. */
+  private awards = new Map<string, Set<string>>();
 
   reset(): void {
     const now = new Date();
@@ -189,6 +197,7 @@ class FakeGroupsRepository extends GroupsRepository {
       ],
     ]);
     this.members = new Map([[GROUP_ID, new Set([MEMBER_STUDENT_ID])]]);
+    this.awards = new Map([[ACTIVITY_ID, new Set([MEMBER_STUDENT_ID])]]);
     this.activities = new Map([
       [
         ACTIVITY_ID,
@@ -469,6 +478,65 @@ class FakeGroupsRepository extends GroupsRepository {
     return this.activities.delete(activityId);
   }
 
+  private requireActivity(groupId: string, activityId: string): void {
+    if (this.activities.get(activityId)?.groupId !== groupId) {
+      throw new ActivityNotFoundError();
+    }
+  }
+
+  async bulkAwardActivity(data: BulkAwardActivityData): Promise<BulkAwardActivityResult> {
+    this.requireActivity(data.groupId, data.activityId);
+    const awarded = this.awards.get(data.activityId) ?? new Set<string>();
+    this.awards.set(data.activityId, awarded);
+    const login = (id: string) => ALL_USERS.find((user) => user.id === id)?.login ?? id;
+    const result: BulkAwardActivityResult = {
+      awardedLogins: [],
+      updatedLogins: [],
+      alreadyAwardedLogins: [],
+      notInGroupLogins: [],
+    };
+    for (const studentId of data.studentIds) {
+      if (!this.members.get(data.groupId)?.has(studentId)) {
+        result.notInGroupLogins.push(login(studentId));
+      } else if (!awarded.has(studentId)) {
+        awarded.add(studentId);
+        result.awardedLogins.push(login(studentId));
+      } else if (data.overwriteExisting) {
+        result.updatedLogins.push(login(studentId));
+      } else {
+        result.alreadyAwardedLogins.push(login(studentId));
+      }
+    }
+    return result;
+  }
+
+  async updateActivityAward(data: UpdateActivityAwardData): Promise<ActivityAwardRecord> {
+    this.requireActivity(data.groupId, data.activityId);
+    if (!this.awards.get(data.activityId)?.has(data.studentId)) {
+      throw new ActivityAwardNotFoundError();
+    }
+    const now = new Date();
+    return {
+      id: randomUUID(),
+      activityId: data.activityId,
+      studentId: data.studentId,
+      studentLogin: STUDENT.login,
+      overridePoints: data.overridePoints,
+      effectivePoints: data.overridePoints ?? this.activities.get(data.activityId)!.points,
+      awardedBy: data.awardedBy,
+      awardedByLogin: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  async deleteActivityAward(groupId: string, activityId: string, studentId: string): Promise<void> {
+    this.requireActivity(groupId, activityId);
+    if (!this.awards.get(activityId)?.delete(studentId)) {
+      throw new ActivityAwardNotFoundError();
+    }
+  }
+
   async findActivityTemplates(createdBy?: string): Promise<ActivityTemplateRecord[]> {
     return [...this.templates.values()].filter(
       (template) => createdBy === undefined || template.createdBy === createdBy,
@@ -687,6 +755,28 @@ const ROUTES: RouteCase[] = [
     expected: { ...STAFF_ONLY, lecturer: 204, admin: 204 },
   },
   {
+    route: 'POST /api/groups/:id/activities/:activityId/awards',
+    send: (r) =>
+      r
+        .post(`/api/groups/${GROUP_ID}/activities/${ACTIVITY_ID}/awards`)
+        .send({ studentIds: [MEMBER_STUDENT_ID] }),
+    expected: { ...STAFF_ONLY, lecturer: 200, admin: 200 },
+  },
+  {
+    route: 'PATCH /api/groups/:id/activities/:activityId/awards/:studentId',
+    send: (r) =>
+      r
+        .patch(`/api/groups/${GROUP_ID}/activities/${ACTIVITY_ID}/awards/${MEMBER_STUDENT_ID}`)
+        .send({ overridePoints: 2 }),
+    expected: { ...STAFF_ONLY, lecturer: 200, admin: 200 },
+  },
+  {
+    route: 'DELETE /api/groups/:id/activities/:activityId/awards/:studentId',
+    send: (r) =>
+      r.delete(`/api/groups/${GROUP_ID}/activities/${ACTIVITY_ID}/awards/${MEMBER_STUDENT_ID}`),
+    expected: { ...STAFF_ONLY, lecturer: 204, admin: 204 },
+  },
+  {
     route: 'GET /api/activity-templates',
     send: (r) => r.get('/api/activity-templates'),
     expected: { ...STAFF_ONLY, lecturer: 200, admin: 200 },
@@ -726,6 +816,9 @@ const OWNED_GROUP_ROUTES = [
   'POST /api/groups/:id/activities/from-template',
   'PATCH /api/groups/:id/activities/:activityId',
   'DELETE /api/groups/:id/activities/:activityId',
+  'POST /api/groups/:id/activities/:activityId/awards',
+  'PATCH /api/groups/:id/activities/:activityId/awards/:studentId',
+  'DELETE /api/groups/:id/activities/:activityId/awards/:studentId',
 ];
 
 interface ExpressLayer {

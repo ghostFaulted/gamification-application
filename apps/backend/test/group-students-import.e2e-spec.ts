@@ -137,6 +137,15 @@ class FakeGroupsRepository extends GroupsRepository {
   deleteGroupActivity(): never {
     throw new Error('Not used in these tests');
   }
+  bulkAwardActivity(): never {
+    throw new Error('Not used in these tests');
+  }
+  updateActivityAward(): never {
+    throw new Error('Not used in these tests');
+  }
+  deleteActivityAward(): never {
+    throw new Error('Not used in these tests');
+  }
   findActivityTemplates(): never {
     throw new Error('Not used in these tests');
   }
