@@ -14,6 +14,7 @@ import { DeleteGroupDialog } from '../components/DeleteGroupDialog';
 import { DeleteStudentDialog } from '../components/DeleteStudentDialog';
 import { ImportError, validateCsvFile } from '../api/users';
 import { GroupStudentsTable } from '../components/GroupStudentsTable';
+import { GroupActivitiesPanel } from '../components/GroupActivitiesPanel';
 import {
   StudentPointsHistoryDialog,
   type StudentPointsHistoryView,
@@ -392,6 +393,8 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
             onRemove={openRemoveDialog}
             titleRef={studentsTitle}
           />
+
+          <GroupActivitiesPanel groupId={state.group.id} />
 
           {removeTarget && (
             <DeleteStudentDialog
