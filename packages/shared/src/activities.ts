@@ -92,40 +92,43 @@ export interface ActivityAwardDto {
   updatedAt: string;
 }
 
-/** Upper bound on entries in one bulk award request. */
+/** Upper bound on studentIds in one bulk award request. */
 export const MAX_BULK_ACTIVITY_AWARDS = 500;
 
 /** Largest overridePoints value that fits activity_awards.override_points (numeric(10,2)). */
 export const MAX_ACTIVITY_AWARD_OVERRIDE_POINTS = 99_999_999.99;
 
-/** One student in POST /api/groups/:id/activities/:activityId/awards. */
-export interface BulkActivityAwardEntry {
-  studentId: string;
+/**
+ * Body of POST /api/groups/:id/activities/:activityId/awards: gives the same award to every
+ * listed student.
+ */
+export interface BulkActivityAwardRequest {
+  /** 1..MAX_BULK_ACTIVITY_AWARDS student ids; a repeated id counts once. */
+  studentIds: string[];
   /**
-   * Custom points for this student: 0..MAX_ACTIVITY_AWARD_OVERRIDE_POINTS, at most 2 decimal
-   * places. Only for 'points' activities; omitted or null inherits the activity's base points.
+   * Custom points for every listed student: 0..MAX_ACTIVITY_AWARD_OVERRIDE_POINTS, at most
+   * 2 decimal places. Only for 'points' activities; omitted or null inherits the activity's
+   * base points.
    */
   overridePoints?: number | null;
-}
-
-/** Body of POST /api/groups/:id/activities/:activityId/awards. */
-export interface BulkActivityAwardRequest {
-  /** 1..MAX_BULK_ACTIVITY_AWARDS entries. */
-  awards: BulkActivityAwardEntry[];
+  /**
+   * When true, students who already have this award get override_points, awarded_by and
+   * updated_at replaced. When false or omitted, their award is left unchanged.
+   */
+  overwriteExisting?: boolean;
 }
 
 /**
  * Response body of POST /api/groups/:id/activities/:activityId/awards.
- * Student ids keep request order; each id appears in at most one list.
+ * Logins keep request order; each student appears in at most one list.
  */
 export interface BulkActivityAwardReport {
-  activityId: string;
-  /** Awards created by this request. */
-  awarded: ActivityAwardDto[];
-  /** Students who already had an award for this activity; their award is left unchanged. */
-  alreadyAwardedStudentIds: string[];
-  /** Ids that are not students of the group; nothing was awarded to them. */
-  notInGroupStudentIds: string[];
-  /** Extra occurrences of a studentId repeated in the request (only the first one is used). */
-  duplicatesCount: number;
+  /** Students who received a new award. */
+  awardedLogins: string[];
+  /** Students whose existing award was overwritten (overwriteExisting = true). */
+  updatedLogins: string[];
+  /** Students who already had the award and were left unchanged (overwriteExisting not set). */
+  alreadyAwardedLogins: string[];
+  /** Requested users who are not students of the group; nothing was awarded to them. */
+  notInGroupLogins: string[];
 }
