@@ -19,19 +19,26 @@ import {
 } from './schema/index.js';
 import type { AppDatabase } from './users.repository.js';
 import {
+  bulkAwardActivity,
   createActivityTemplate,
   createGroupActivity,
+  deleteActivityAward,
   deleteActivityTemplate,
   deleteGroupActivity,
   findActivityTemplateById,
   findActivityTemplates,
   findGroupActivities,
+  updateActivityAward,
   updateActivityTemplate,
   updateGroupActivity,
+  type ActivityAwardRecord,
   type ActivityTemplateRecord,
+  type BulkAwardActivityData,
+  type BulkAwardActivityResult,
   type CreateActivityTemplateData,
   type CreateGroupActivityData,
   type GroupActivityRecord,
+  type UpdateActivityAwardData,
   type UpdateActivityTemplateData,
   type UpdateGroupActivityData,
 } from './activities.repository.js';
@@ -646,6 +653,13 @@ export abstract class GroupsRepository {
     data: UpdateGroupActivityData,
   ): Promise<GroupActivityRecord | null>;
   abstract deleteGroupActivity(groupId: string, activityId: string): Promise<boolean>;
+  abstract bulkAwardActivity(data: BulkAwardActivityData): Promise<BulkAwardActivityResult>;
+  abstract updateActivityAward(data: UpdateActivityAwardData): Promise<ActivityAwardRecord>;
+  abstract deleteActivityAward(
+    groupId: string,
+    activityId: string,
+    studentId: string,
+  ): Promise<void>;
   abstract findActivityTemplates(createdBy?: string): Promise<ActivityTemplateRecord[]>;
   abstract findActivityTemplateById(id: string): Promise<ActivityTemplateRecord | null>;
   abstract createActivityTemplate(
@@ -1008,6 +1022,18 @@ export class DrizzleGroupsRepository extends GroupsRepository {
 
   async deleteGroupActivity(groupId: string, activityId: string): Promise<boolean> {
     return deleteGroupActivity(groupId, activityId);
+  }
+
+  async bulkAwardActivity(data: BulkAwardActivityData): Promise<BulkAwardActivityResult> {
+    return bulkAwardActivity(data);
+  }
+
+  async updateActivityAward(data: UpdateActivityAwardData): Promise<ActivityAwardRecord> {
+    return updateActivityAward(data);
+  }
+
+  async deleteActivityAward(groupId: string, activityId: string, studentId: string): Promise<void> {
+    return deleteActivityAward(groupId, activityId, studentId);
   }
 
   async findActivityTemplates(createdBy?: string): Promise<ActivityTemplateRecord[]> {

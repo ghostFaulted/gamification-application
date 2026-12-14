@@ -1,9 +1,12 @@
 import { BadRequestException } from '@nestjs/common';
+import { MAX_ACTIVITY_AWARD_OVERRIDE_POINTS, MAX_BULK_ACTIVITY_AWARDS } from '@gamification/shared';
 import {
   MAX_ACTIVITY_NAME_LENGTH,
   MAX_BADGE_NAME_LENGTH,
+  parseBulkActivityAwardBody,
   parseCreateActivityBody,
   parseCreateFromTemplateBody,
+  parseUpdateActivityAwardBody,
   parseUpdateActivityBody,
 } from './activities.validation';
 
@@ -125,5 +128,56 @@ describe('activities.validation', () => {
       description: null,
     });
     expect(() => parseCreateFromTemplateBody({ templateId: 'bad' })).toThrow(BadRequestException);
+  });
+
+  it('parses bulk award payloads, deduplicating ids in request order', () => {
+    const OTHER_UUID = '22222222-2222-4222-8222-222222222222';
+    expect(
+      parseBulkActivityAwardBody({
+        studentIds: [OTHER_UUID, ` ${VALID_UUID.toUpperCase()} `, VALID_UUID],
+      }),
+    ).toEqual({
+      studentIds: [OTHER_UUID, VALID_UUID],
+      overridePoints: null,
+      overwriteExisting: false,
+    });
+    expect(
+      parseBulkActivityAwardBody({
+        studentIds: [VALID_UUID],
+        overridePoints: MAX_ACTIVITY_AWARD_OVERRIDE_POINTS,
+        overwriteExisting: true,
+      }),
+    ).toEqual({
+      studentIds: [VALID_UUID],
+      overridePoints: MAX_ACTIVITY_AWARD_OVERRIDE_POINTS,
+      overwriteExisting: true,
+    });
+    expect(
+      parseBulkActivityAwardBody({ studentIds: [VALID_UUID], overridePoints: 0 }).overridePoints,
+    ).toBe(0);
+  });
+
+  it.each([
+    ['a non-object body', []],
+    ['missing studentIds', {}],
+    ['empty studentIds', { studentIds: [] }],
+    ['too many studentIds', { studentIds: Array(MAX_BULK_ACTIVITY_AWARDS + 1).fill(VALID_UUID) }],
+    ['an invalid uuid', { studentIds: ['bad'] }],
+    ['negative overridePoints', { studentIds: [VALID_UUID], overridePoints: -0.01 }],
+    ['overridePoints above the limit', { studentIds: [VALID_UUID], overridePoints: 1e8 }],
+    ['three decimal places', { studentIds: [VALID_UUID], overridePoints: 1.005 }],
+    ['non-numeric overridePoints', { studentIds: [VALID_UUID], overridePoints: '2' }],
+    ['non-boolean overwriteExisting', { studentIds: [VALID_UUID], overwriteExisting: 1 }],
+  ])('rejects a bulk award with %s', (_label, body) => {
+    expect(() => parseBulkActivityAwardBody(body)).toThrow(BadRequestException);
+  });
+
+  it('parses award update payloads and requires overridePoints', () => {
+    expect(parseUpdateActivityAwardBody({ overridePoints: 2.5 })).toEqual({ overridePoints: 2.5 });
+    expect(parseUpdateActivityAwardBody({ overridePoints: null })).toEqual({
+      overridePoints: null,
+    });
+    expect(() => parseUpdateActivityAwardBody({})).toThrow(BadRequestException);
+    expect(() => parseUpdateActivityAwardBody({ overridePoints: -1 })).toThrow(BadRequestException);
   });
 });

@@ -1,15 +1,28 @@
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import {
+  ActivityAwardNotFoundError,
   ActivityHasAwardsError,
+  ActivityNotFoundError,
+  BadgeActivityOverridePointsError,
   InvalidActivityRewardPatchError,
+  UnknownStudentIdsError,
+  bulkAwardActivity,
+  deleteActivityAward,
   deleteGroupActivity,
   findActivityTemplates,
   findGroupActivities,
   resolveActivityRewardUpdate,
   updateGroupActivity,
+  type BulkAwardActivityData,
 } from './activities.repository';
-import { activityAwards, activityTemplates, groupActivities } from './schema/index.js';
+import {
+  activityAwards,
+  activityTemplates,
+  groupActivities,
+  groupStudents,
+  users,
+} from './schema/index.js';
 import type { AppDatabase } from './users.repository';
 
 const GROUP_ID = '55555555-5555-4555-8555-555555555555';
@@ -279,5 +292,191 @@ describe('activities repository Drizzle queries', () => {
       params: [USER_ID],
     });
     expect(whereCalls[1]).toBeUndefined();
+  });
+});
+
+describe('activity awards repository', () => {
+  const S1 = '44444444-4444-4444-8444-444444444441';
+  const S2 = '44444444-4444-4444-8444-444444444442';
+  const OUTSIDER = '44444444-4444-4444-8444-444444444443';
+
+  interface FakeOptions {
+    activity?: { rewardType: 'points' | 'badge' };
+    users?: Array<{ id: string; login: string }>;
+    memberIds?: string[];
+    /** Rows returned by INSERT ... RETURNING. */
+    returned?: Array<{ studentId: string; isNew?: boolean }>;
+  }
+
+  function fakeDatabase(options: FakeOptions) {
+    const calls = {
+      locks: [] as Array<{ table: unknown; mode: string }>,
+      values: [] as unknown[],
+      onConflictDoNothing: [] as unknown[],
+      onConflictDoUpdate: [] as unknown[],
+    };
+    const rowsFor = (table: unknown): unknown[] => {
+      if (table === groupActivities) return options.activity ? [options.activity] : [];
+      if (table === users) return options.users ?? [];
+      if (table === groupStudents) {
+        return (options.memberIds ?? []).map((studentId) => ({ studentId }));
+      }
+      throw new Error('Unexpected table');
+    };
+    const tx = {
+      select: () => ({
+        from: (table: unknown) => ({
+          where: () => {
+            const rows = rowsFor(table);
+            return Object.assign(Promise.resolve(rows), {
+              for: async (mode: string) => {
+                calls.locks.push({ table, mode });
+                return rows;
+              },
+            });
+          },
+        }),
+      }),
+      insert: (table: unknown) => {
+        expect(table).toBe(activityAwards);
+        const returning = async () => options.returned ?? [];
+        return {
+          values: (values: unknown) => {
+            calls.values.push(values);
+            return {
+              onConflictDoNothing: (config: unknown) => {
+                calls.onConflictDoNothing.push(config);
+                return { returning };
+              },
+              onConflictDoUpdate: (config: unknown) => {
+                calls.onConflictDoUpdate.push(config);
+                return { returning };
+              },
+            };
+          },
+        };
+      },
+      delete: () => ({
+        where: () => ({ returning: async () => options.returned ?? [] }),
+      }),
+    };
+    const database = {
+      transaction: async <T>(cb: (t: typeof tx) => Promise<T>): Promise<T> => cb(tx),
+    } as unknown as AppDatabase;
+    return { database, calls };
+  }
+
+  const baseData: BulkAwardActivityData = {
+    groupId: GROUP_ID,
+    activityId: ACTIVITY_ID,
+    studentIds: [S1, OUTSIDER, S2],
+    overridePoints: null,
+    overwriteExisting: false,
+    awardedBy: USER_ID,
+  };
+  const knownUsers = [
+    { id: S1, login: 's1' },
+    { id: S2, login: 's2' },
+    { id: OUTSIDER, login: 'outsider' },
+  ];
+
+  it('inserts only group members sorted by id, skips existing awards and reports in request order', async () => {
+    const { database, calls } = fakeDatabase({
+      activity: { rewardType: 'points' },
+      users: knownUsers,
+      memberIds: [S2, S1],
+      returned: [{ studentId: S2 }],
+    });
+
+    await expect(
+      bulkAwardActivity({ ...baseData, studentIds: [S2, OUTSIDER, S1] }, database),
+    ).resolves.toEqual({
+      awardedLogins: ['s2'],
+      updatedLogins: [],
+      alreadyAwardedLogins: ['s1'],
+      notInGroupLogins: ['outsider'],
+    });
+    expect(calls.locks).toEqual([
+      { table: groupActivities, mode: 'share' },
+      { table: groupStudents, mode: 'share' },
+    ]);
+    expect(calls.values).toEqual([
+      [
+        { activityId: ACTIVITY_ID, studentId: S1, awardedBy: USER_ID, overridePoints: null },
+        { activityId: ACTIVITY_ID, studentId: S2, awardedBy: USER_ID, overridePoints: null },
+      ],
+    ]);
+    expect(calls.onConflictDoNothing).toEqual([
+      { target: [activityAwards.activityId, activityAwards.studentId] },
+    ]);
+    expect(calls.onConflictDoUpdate).toEqual([]);
+  });
+
+  it('overwrites existing awards with the new override, awarder and timestamp', async () => {
+    const { database, calls } = fakeDatabase({
+      activity: { rewardType: 'points' },
+      users: knownUsers,
+      memberIds: [S1, S2],
+      returned: [
+        { studentId: S1, isNew: false },
+        { studentId: S2, isNew: true },
+      ],
+    });
+
+    await expect(
+      bulkAwardActivity({ ...baseData, overridePoints: 4.5, overwriteExisting: true }, database),
+    ).resolves.toEqual({
+      awardedLogins: ['s2'],
+      updatedLogins: ['s1'],
+      alreadyAwardedLogins: [],
+      notInGroupLogins: ['outsider'],
+    });
+    expect(calls.onConflictDoUpdate).toEqual([
+      {
+        target: [activityAwards.activityId, activityAwards.studentId],
+        set: { overridePoints: 4.5, awardedBy: USER_ID, updatedAt: expect.any(Date) },
+      },
+    ]);
+  });
+
+  it('skips the insert when no requested user is a group member', async () => {
+    const { database, calls } = fakeDatabase({
+      activity: { rewardType: 'points' },
+      users: knownUsers,
+      memberIds: [],
+    });
+
+    await expect(bulkAwardActivity(baseData, database)).resolves.toEqual({
+      awardedLogins: [],
+      updatedLogins: [],
+      alreadyAwardedLogins: [],
+      notInGroupLogins: ['s1', 'outsider', 's2'],
+    });
+    expect(calls.values).toEqual([]);
+  });
+
+  it('rejects a missing activity, overridePoints on a badge and unknown student ids', async () => {
+    await expect(bulkAwardActivity(baseData, fakeDatabase({}).database)).rejects.toThrow(
+      ActivityNotFoundError,
+    );
+
+    const badge = fakeDatabase({ activity: { rewardType: 'badge' }, users: knownUsers });
+    await expect(
+      bulkAwardActivity({ ...baseData, overridePoints: 1 }, badge.database),
+    ).rejects.toThrow(BadgeActivityOverridePointsError);
+    expect(badge.calls.values).toEqual([]);
+
+    const unknown = fakeDatabase({ activity: { rewardType: 'points' }, users: [knownUsers[0]] });
+    const error = await bulkAwardActivity(baseData, unknown.database).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(UnknownStudentIdsError);
+    expect((error as UnknownStudentIdsError).studentIds).toEqual([OUTSIDER, S2]);
+    expect(unknown.calls.values).toEqual([]);
+  });
+
+  it('throws ActivityAwardNotFoundError when deleting an award that does not exist', async () => {
+    const { database } = fakeDatabase({ activity: { rewardType: 'points' }, returned: [] });
+    await expect(deleteActivityAward(GROUP_ID, ACTIVITY_ID, S1, database)).rejects.toThrow(
+      ActivityAwardNotFoundError,
+    );
   });
 });

@@ -132,3 +132,9 @@ export interface BulkActivityAwardReport {
   /** Requested users who are not students of the group; nothing was awarded to them. */
   notInGroupLogins: string[];
 }
+
+/** Body of PATCH /api/groups/:id/activities/:activityId/awards/:studentId. */
+export interface UpdateActivityAwardRequest {
+  /** Same range as BulkActivityAwardRequest.overridePoints; null inherits the base points. */
+  overridePoints: number | null;
+}
