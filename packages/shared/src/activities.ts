@@ -95,12 +95,15 @@ export interface ActivityAwardDto {
 /** Upper bound on entries in one bulk award request. */
 export const MAX_BULK_ACTIVITY_AWARDS = 500;
 
+/** Largest overridePoints value that fits activity_awards.override_points (numeric(10,2)). */
+export const MAX_ACTIVITY_AWARD_OVERRIDE_POINTS = 99_999_999.99;
+
 /** One student in POST /api/groups/:id/activities/:activityId/awards. */
 export interface BulkActivityAwardEntry {
   studentId: string;
   /**
-   * Custom points for this student (>= 0, at most 2 decimal places). Only for 'points'
-   * activities; omitted or null inherits the activity's base points.
+   * Custom points for this student: 0..MAX_ACTIVITY_AWARD_OVERRIDE_POINTS, at most 2 decimal
+   * places. Only for 'points' activities; omitted or null inherits the activity's base points.
    */
   overridePoints?: number | null;
 }
