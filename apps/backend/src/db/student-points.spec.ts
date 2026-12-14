@@ -1,27 +1,52 @@
-import type { SQL } from 'drizzle-orm';
-import { PgDialect } from 'drizzle-orm/pg-core';
+import { drizzle } from 'drizzle-orm/node-postgres';
 import {
+  findGroupPointTransactions,
   findStudentGroupBalances,
   findStudentPointsSnapshot,
   findStudentPointTransactions,
-  type StudentGroupBalanceRecord,
-  type StudentPointTransactionRecord,
 } from './groups.repository';
-import { courses, groups, groupStudents, pointTransactions, users } from './schema/index.js';
+import * as schema from './schema/index.js';
 import type { AppDatabase } from './users.repository';
 
 const STUDENT_ID = '44444444-4444-4444-8444-444444444444';
-const dialect = new PgDialect({ casing: 'snake_case' });
+const GROUP_ID = '55555555-5555-4555-8555-555555555555';
 
-function render(fragment: SQL | undefined) {
-  if (!fragment) throw new Error('Expected an SQL fragment');
-  const { sql, params } = dialect.sqlToQuery(fragment);
-  return { sql, params };
+/**
+ * Real Drizzle query builder over a fake pg client: records SQL text and params and answers
+ * each query with the next queued result (rows in selected-field order, as rowMode 'array').
+ */
+function createRecordingDb(results: unknown[][][]) {
+  const queries: Array<{ text: string; params: unknown[] }> = [];
+  const client = {
+    query: async (config: { text: string } | string, params: unknown[] = []) => {
+      const text = typeof config === 'string' ? config : config.text;
+      queries.push({ text, params });
+      return { rows: results.shift() ?? [], rowCount: 0, command: '', fields: [] };
+    },
+  };
+  const database = drizzle({ client: client as never, schema, casing: 'snake_case' });
+  return { database: database as unknown as AppDatabase, queries };
 }
 
 describe('student points repository queries', () => {
-  it('queries enrolled groups and totals filtered by studentId', async () => {
-    const rows: StudentGroupBalanceRecord[] = [
+  it('reads enrolled groups with pointsTotal from the points_totals CTE', async () => {
+    const { database, queries } = createRecordingDb([
+      [
+        [
+          'g1',
+          'Grupa 1',
+          'c1',
+          'Algorytmy',
+          'ALG',
+          null,
+          'lecturer1',
+          '2026-11-18T10:00:00.000Z',
+          '3.50',
+        ],
+      ],
+    ]);
+
+    await expect(findStudentGroupBalances(STUDENT_ID, database)).resolves.toEqual([
       {
         groupId: 'g1',
         groupName: 'Grupa 1',
@@ -33,126 +58,101 @@ describe('student points repository queries', () => {
         assignedAt: new Date('2026-11-18T10:00:00.000Z'),
         pointsTotal: 3.5,
       },
-    ];
-    const calls = {
-      from: [] as unknown[],
-      innerJoins: [] as unknown[],
-      leftJoins: [] as unknown[],
-      where: [] as Array<SQL | undefined>,
-      orderBy: [] as SQL[][],
-    };
-
-    const database = {
-      select: () => ({
-        from: (table: unknown) => {
-          calls.from.push(table);
-          return {
-            innerJoin: (j1: unknown) => {
-              calls.innerJoins.push(j1);
-              return {
-                innerJoin: (j2: unknown) => {
-                  calls.innerJoins.push(j2);
-                  return {
-                    innerJoin: (j3: unknown) => {
-                      calls.innerJoins.push(j3);
-                      return {
-                        leftJoin: (l1: unknown) => {
-                          calls.leftJoins.push(l1);
-                          return {
-                            where: (cond: SQL | undefined) => {
-                              calls.where.push(cond);
-                              return {
-                                groupBy: () => ({
-                                  orderBy: async (...cols: SQL[]) => {
-                                    calls.orderBy.push(cols);
-                                    return rows;
-                                  },
-                                }),
-                              };
-                            },
-                          };
-                        },
-                      };
-                    },
-                  };
-                },
-              };
-            },
-          };
-        },
-      }),
-    } as unknown as AppDatabase;
-
-    await expect(findStudentGroupBalances(STUDENT_ID, database)).resolves.toEqual(rows);
-    expect(calls.from).toEqual([groupStudents]);
-    expect(calls.innerJoins).toEqual([groups, courses, users]);
-    expect(calls.leftJoins).toEqual([pointTransactions]);
-    expect(render(calls.where[0])).toEqual({
-      sql: '"group_students"."student_id" = $1',
-      params: [STUDENT_ID],
-    });
-    expect(calls.orderBy[0].map((col) => render(col).sql)).toEqual([
-      '"courses"."name" asc',
-      '"groups"."name" asc',
     ]);
+
+    const { text, params } = queries[0];
+    expect(text).toMatch(/^with "points_totals" as \(/);
+    expect(text).toContain(' union all ');
+    expect(text).toContain(
+      'coalesce("activity_awards"."override_points", "group_activities"."points", 0)',
+    );
+    expect(text).toContain('left join "points_totals"');
+    expect(text).toContain('where "group_students"."student_id" = $3');
+    expect(text).toContain('order by "courses"."name" asc, "groups"."name" asc');
+    expect(params).toEqual([STUDENT_ID, STUDENT_ID, STUDENT_ID]);
   });
 
-  it('queries transactions joined with groupStudents and ordered chronologically', async () => {
-    const rawRows: StudentPointTransactionRecord[] = [
+  it('merges manual transactions and activity awards (badge as 0) chronologically', async () => {
+    const { database, queries } = createRecordingDb([
+      [
+        ['t1', 'g1', '2.50', 'Lab 1', 'l1', 'lecturer1', '2026-11-20T10:00:00.000Z'],
+        ['t2', 'g1', '-0.50', null, null, null, '2026-11-20T12:00:00.000Z'],
+      ],
+      [
+        ['a1', 'g1', '4', 'l1', 'lecturer1', '2026-11-20T11:00:00.000Z', 'act1', 'Kartkówka', null],
+        [
+          'a2',
+          'g1',
+          '0',
+          'l1',
+          'lecturer1',
+          '2026-11-20T12:00:00.000Z',
+          'act2',
+          'Odznaka',
+          'Pionier',
+        ],
+      ],
+    ]);
+
+    const history = await findStudentPointTransactions(STUDENT_ID, database);
+
+    expect(history).toEqual([
       {
         id: 't1',
         groupId: 'g1',
+        source: 'manual',
         amount: 2.5,
         comment: 'Lab 1',
         awardedBy: 'l1',
         awardedByLogin: 'lecturer1',
         createdAt: new Date('2026-11-20T10:00:00.000Z'),
+        activityId: null,
+        activityName: null,
+        badgeName: null,
       },
-    ];
-    const calls = {
-      from: [] as unknown[],
-      innerJoins: [] as unknown[],
-      where: [] as Array<SQL | undefined>,
-      orderBy: [] as SQL[][],
-    };
-
-    const database = {
-      select: () => ({
-        from: (table: unknown) => {
-          calls.from.push(table);
-          return {
-            innerJoin: (j1: unknown) => {
-              calls.innerJoins.push(j1);
-              return {
-                leftJoin: () => ({
-                  where: (cond: SQL | undefined) => {
-                    calls.where.push(cond);
-                    return {
-                      orderBy: async (...cols: SQL[]) => {
-                        calls.orderBy.push(cols);
-                        return rawRows;
-                      },
-                    };
-                  },
-                }),
-              };
-            },
-          };
-        },
-      }),
-    } as unknown as AppDatabase;
-
-    await expect(findStudentPointTransactions(STUDENT_ID, database)).resolves.toEqual(rawRows);
-    expect(calls.from).toEqual([pointTransactions]);
-    expect(calls.innerJoins).toEqual([groupStudents]);
-    expect(render(calls.where[0])).toEqual({
-      sql: '"point_transactions"."student_id" = $1',
-      params: [STUDENT_ID],
-    });
-    expect(calls.orderBy[0].map((col) => render(col).sql)).toEqual([
-      '"point_transactions"."created_at" asc',
-      '"point_transactions"."id" asc',
+      {
+        id: 'a1',
+        groupId: 'g1',
+        source: 'activity',
+        amount: 4,
+        comment: null,
+        awardedBy: 'l1',
+        awardedByLogin: 'lecturer1',
+        createdAt: new Date('2026-11-20T11:00:00.000Z'),
+        activityId: 'act1',
+        activityName: 'Kartkówka',
+        badgeName: null,
+      },
+      // Same timestamp as t2: tie broken by id like ORDER BY created_at, id.
+      expect.objectContaining({ id: 'a2', source: 'activity', amount: 0, badgeName: 'Pionier' }),
+      expect.objectContaining({ id: 't2', source: 'manual', amount: -0.5, awardedByLogin: null }),
     ]);
+
+    expect(queries).toHaveLength(2);
+    expect(queries[0].text).toContain('inner join "group_students"');
+    expect(queries[0].params).toEqual([STUDENT_ID]);
+    // Awards are limited to groups the student is still enrolled in.
+    expect(queries[1].text).toContain('from "activity_awards"');
+    expect(queries[1].text).toContain(
+      'inner join "group_students" on ("group_students"."group_id" = "group_activities"."group_id" and "group_students"."student_id" = "activity_awards"."student_id")',
+    );
+    expect(queries[1].params).toEqual([STUDENT_ID]);
+  });
+
+  it('reads group history from both tables filtered by group', async () => {
+    const { database, queries } = createRecordingDb([
+      [['t1', STUDENT_ID, '1.00', null, 'l1', 'lecturer1', '2026-11-20T10:00:00.000Z']],
+      [['a1', STUDENT_ID, '5', null, null, '2026-11-20T09:00:00.000Z', 'act1', 'Lab', null]],
+    ]);
+
+    const history = await findGroupPointTransactions(GROUP_ID, database);
+
+    expect(history.map((row) => [row.id, row.source, row.amount])).toEqual([
+      ['a1', 'activity', 5],
+      ['t1', 'manual', 1],
+    ]);
+    expect(queries[1].text).toContain('where "group_activities"."group_id" = $1');
+    expect(queries.map((query) => query.params)).toEqual([[GROUP_ID], [GROUP_ID]]);
   });
 
   it('returns empty snapshot without hitting DB when studentId is not a valid UUID', async () => {

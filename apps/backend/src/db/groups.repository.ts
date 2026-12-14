@@ -1,5 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import type { CourseSemester, DegreeLevel, Role, StudyForm } from '@gamification/shared';
+import type {
+  CourseSemester,
+  DegreeLevel,
+  PointHistorySource,
+  Role,
+  StudyForm,
+} from '@gamification/shared';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from './client.js';
@@ -9,7 +15,9 @@ import {
   type ImportGroupStudentsResult,
 } from './group-students-import.js';
 import {
+  activityAwards,
   courses,
+  groupActivities,
   groups,
   groupStudents,
   pointTransactions,
@@ -136,7 +144,7 @@ export interface GroupStudentRecord {
   id: string;
   login: string;
   assignedAt: Date;
-  /** Sum of point_transactions for this student in the group (0 when none). */
+  /** Manual transactions plus activity awards for this student in the group (0 when none). */
   pointsTotal: number;
 }
 
@@ -150,21 +158,32 @@ export interface InsertPointTransactionData {
   comment: string | null;
 }
 
-/** Insert result: new row plus the student's SUM(amount) in that group. */
+/** Insert result: new row plus the student's points total in that group. */
 export interface AwardPointsInsertResult {
   transaction: PointTransactionRecord;
   pointsTotal: number;
 }
 
-/** One point_transactions row with the awarding user's login (null if deleted). */
-export interface GroupPointTransactionRecord {
+/**
+ * One history entry: a point_transactions row (source 'manual') or an activity_awards row
+ * (source 'activity'), with the awarding user's login (null if deleted).
+ */
+export interface PointHistoryEntryRecord {
   id: string;
-  studentId: string;
+  source: PointHistorySource;
+  /** Manual delta, or override/base points of the activity (0 for a badge). */
   amount: number;
   comment: string | null;
   awardedBy: string | null;
   awardedByLogin: string | null;
   createdAt: Date;
+  activityId: string | null;
+  activityName: string | null;
+  badgeName: string | null;
+}
+
+export interface GroupPointTransactionRecord extends PointHistoryEntryRecord {
+  studentId: string;
 }
 
 /** Students + history from one REPEATABLE READ snapshot (for GET .../points). */
@@ -185,14 +204,8 @@ export interface StudentGroupBalanceRecord {
   pointsTotal: number;
 }
 
-export interface StudentPointTransactionRecord {
-  id: string;
+export interface StudentPointTransactionRecord extends PointHistoryEntryRecord {
   groupId: string;
-  amount: number;
-  comment: string | null;
-  awardedBy: string | null;
-  awardedByLogin: string | null;
-  createdAt: Date;
 }
 
 /** Enrolled groups and their point transactions for one student under REPEATABLE READ. */
@@ -345,35 +358,113 @@ export async function importGroupStudents(
   });
 }
 
+/** Points one activity award is worth: the override, else the activity's points, 0 for a badge. */
+function awardPointsSql() {
+  return sql<number>`coalesce(${activityAwards.overridePoints}, ${groupActivities.points}, 0)`;
+}
+
+interface PointsTotalsFilter {
+  groupId?: string;
+  studentId?: string;
+}
+
+/**
+ * CTE points_totals(group_id, student_id, points_total): manual point_transactions plus
+ * activity awards (awardPointsSql). Both kinds are stacked with UNION ALL and summed once;
+ * joining both tables to a student row instead would multiply the sums.
+ * Membership is not checked here; callers join group_students.
+ */
+function pointsTotalsCte(database: AppDatabase, filter: PointsTotalsFilter) {
+  const manual = database
+    .select({
+      groupId: pointTransactions.groupId,
+      studentId: pointTransactions.studentId,
+      amount: sql<number>`${pointTransactions.amount}`.as('amount'),
+    })
+    .from(pointTransactions)
+    .where(
+      and(
+        filter.groupId === undefined ? undefined : eq(pointTransactions.groupId, filter.groupId),
+        filter.studentId === undefined
+          ? undefined
+          : eq(pointTransactions.studentId, filter.studentId),
+      ),
+    );
+  const awards = database
+    .select({
+      groupId: groupActivities.groupId,
+      studentId: activityAwards.studentId,
+      amount: awardPointsSql().as('amount'),
+    })
+    .from(activityAwards)
+    .innerJoin(groupActivities, eq(activityAwards.activityId, groupActivities.id))
+    .where(
+      and(
+        filter.groupId === undefined ? undefined : eq(groupActivities.groupId, filter.groupId),
+        filter.studentId === undefined ? undefined : eq(activityAwards.studentId, filter.studentId),
+      ),
+    );
+  const entries = manual.unionAll(awards).as('points_entries');
+
+  return database.$with('points_totals').as(
+    database
+      .select({
+        groupId: entries.groupId,
+        studentId: entries.studentId,
+        pointsTotal: sql<number>`sum(${entries.amount})`.as('points_total'),
+      })
+      .from(entries)
+      .groupBy(entries.groupId, entries.studentId),
+  );
+}
+
+/** Manual transactions plus activity awards of one student in one group (0 when none). */
+async function findStudentPointsTotal(
+  groupId: string,
+  studentId: string,
+  database: AppDatabase,
+): Promise<number> {
+  const totals = pointsTotalsCte(database, { groupId, studentId });
+  const [row] = await database
+    .with(totals)
+    .select({ pointsTotal: sql<number>`${totals.pointsTotal}`.mapWith(Number) })
+    .from(totals);
+  return row?.pointsTotal ?? 0;
+}
+
+/** Oldest first, then by id, like ORDER BY created_at, id over both history tables. */
+function compareHistoryEntries(
+  a: { createdAt: Date; id: string },
+  b: { createdAt: Date; id: string },
+): number {
+  return a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
 /**
  * Students of a group, oldest assignment first (one import shares the timestamp, so then by
- * login), with pointsTotal = SUM(amount) over point_transactions (0 when none).
+ * login), with pointsTotal from pointsTotalsCte (0 when none).
  */
 export async function findGroupStudents(
   groupId: string,
   database: AppDatabase = db,
 ): Promise<GroupStudentRecord[]> {
-  const rows = await database
+  const totals = pointsTotalsCte(database, { groupId });
+  return database
+    .with(totals)
     .select({
       id: users.id,
       login: users.login,
       assignedAt: groupStudents.assignedAt,
-      pointsTotal: sql<number>`coalesce(sum(${pointTransactions.amount}), 0)`.mapWith(Number),
+      pointsTotal: sql<number>`coalesce(${totals.pointsTotal}, 0)`.mapWith(Number),
     })
     .from(groupStudents)
     .innerJoin(users, eq(groupStudents.studentId, users.id))
     .leftJoin(
-      pointTransactions,
-      and(
-        eq(pointTransactions.groupId, groupStudents.groupId),
-        eq(pointTransactions.studentId, groupStudents.studentId),
-      ),
+      totals,
+      and(eq(totals.groupId, groupStudents.groupId), eq(totals.studentId, groupStudents.studentId)),
     )
     .where(eq(groupStudents.groupId, groupId))
-    .groupBy(users.id, users.login, groupStudents.assignedAt)
     .orderBy(asc(groupStudents.assignedAt), asc(users.login));
-
-  return rows;
 }
 
 /**
@@ -435,8 +526,8 @@ export async function removeStudentFromGroup(
 }
 
 /**
- * Inserts one point_transactions row and returns SUM(amount) for that student in the group
- * in the same DB transaction (never updates an earlier award).
+ * Inserts one point_transactions row and returns the student's points total in the group
+ * (manual + activity awards) in the same DB transaction (never updates an earlier award).
  */
 export async function insertPointTransaction(
   data: InsertPointTransactionData,
@@ -454,35 +545,28 @@ export async function insertPointTransaction(
       })
       .returning();
 
-    const [sumRow] = await tx
-      .select({
-        pointsTotal: sql<number>`coalesce(sum(${pointTransactions.amount}), 0)`.mapWith(Number),
-      })
-      .from(pointTransactions)
-      .where(
-        and(
-          eq(pointTransactions.groupId, data.groupId),
-          eq(pointTransactions.studentId, data.studentId),
-        ),
-      );
+    // Tx shares select/$with with AppDatabase; $client is only on the pool-backed client.
+    const pointsTotal = await findStudentPointsTotal(
+      data.groupId,
+      data.studentId,
+      tx as unknown as AppDatabase,
+    );
 
-    return {
-      transaction: created,
-      pointsTotal: Number(sumRow?.pointsTotal ?? 0),
-    };
+    return { transaction: created, pointsTotal };
   });
 }
 
 /**
- * All point transactions of a group, oldest first (then by id).
- * awardedByLogin is null when the awarding account was deleted (ON DELETE SET NULL).
+ * Point history of a group: manual transactions and activity awards (badges with amount 0),
+ * oldest first, then by id. awardedByLogin is null when the awarding account was deleted
+ * (ON DELETE SET NULL).
  */
 export async function findGroupPointTransactions(
   groupId: string,
   database: AppDatabase = db,
 ): Promise<GroupPointTransactionRecord[]> {
   const awardedByUsers = alias(users, 'awarded_by_users');
-  const rows = await database
+  const manualRows = await database
     .select({
       id: pointTransactions.id,
       studentId: pointTransactions.studentId,
@@ -497,10 +581,39 @@ export async function findGroupPointTransactions(
     .where(eq(pointTransactions.groupId, groupId))
     .orderBy(asc(pointTransactions.createdAt), asc(pointTransactions.id));
 
-  return rows.map((row) => ({
-    ...row,
-    amount: Number(row.amount),
-  }));
+  const awardRows = await database
+    .select({
+      id: activityAwards.id,
+      studentId: activityAwards.studentId,
+      amount: awardPointsSql().mapWith(Number),
+      awardedBy: activityAwards.awardedBy,
+      awardedByLogin: awardedByUsers.login,
+      createdAt: activityAwards.createdAt,
+      activityId: groupActivities.id,
+      activityName: groupActivities.name,
+      badgeName: groupActivities.badgeName,
+    })
+    .from(activityAwards)
+    .innerJoin(groupActivities, eq(activityAwards.activityId, groupActivities.id))
+    .leftJoin(awardedByUsers, eq(activityAwards.awardedBy, awardedByUsers.id))
+    .where(eq(groupActivities.groupId, groupId))
+    .orderBy(asc(activityAwards.createdAt), asc(activityAwards.id));
+
+  return [
+    ...manualRows.map((row): GroupPointTransactionRecord => ({
+      ...row,
+      source: 'manual',
+      amount: Number(row.amount),
+      activityId: null,
+      activityName: null,
+      badgeName: null,
+    })),
+    ...awardRows.map((row): GroupPointTransactionRecord => ({
+      ...row,
+      source: 'activity',
+      comment: null,
+    })),
+  ].sort(compareHistoryEntries);
 }
 
 /**
@@ -526,13 +639,15 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 /**
  * Groups the student is currently enrolled in (group_students), with course metadata,
- * lecturer login and pointsTotal = SUM(amount) in each group.
+ * lecturer login and pointsTotal from pointsTotalsCte in each group (0 when none).
  */
 export async function findStudentGroupBalances(
   studentId: string,
   database: AppDatabase = db,
 ): Promise<StudentGroupBalanceRecord[]> {
+  const totals = pointsTotalsCte(database, { studentId });
   return database
+    .with(totals)
     .select({
       groupId: groups.id,
       groupName: groups.name,
@@ -542,34 +657,31 @@ export async function findStudentGroupBalances(
       semester: groups.semester,
       lecturerLogin: users.login,
       assignedAt: groupStudents.assignedAt,
-      pointsTotal: sql<number>`coalesce(sum(${pointTransactions.amount}), 0)`.mapWith(Number),
+      pointsTotal: sql<number>`coalesce(${totals.pointsTotal}, 0)`.mapWith(Number),
     })
     .from(groupStudents)
     .innerJoin(groups, eq(groupStudents.groupId, groups.id))
     .innerJoin(courses, eq(groups.courseId, courses.id))
     .innerJoin(users, eq(groups.lecturerId, users.id))
     .leftJoin(
-      pointTransactions,
-      and(
-        eq(pointTransactions.groupId, groupStudents.groupId),
-        eq(pointTransactions.studentId, groupStudents.studentId),
-      ),
+      totals,
+      and(eq(totals.groupId, groupStudents.groupId), eq(totals.studentId, groupStudents.studentId)),
     )
     .where(eq(groupStudents.studentId, studentId))
-    .groupBy(groups.id, courses.id, users.id, groupStudents.assignedAt)
     .orderBy(asc(courses.name), asc(groups.name));
 }
 
 /**
- * Chronological point transactions for one student strictly across groups they are still
- * enrolled in (INNER JOIN group_students prevents leaking unenrolled group history).
+ * Chronological point history (manual transactions and activity awards, badges with amount 0)
+ * for one student strictly across groups they are still enrolled in (INNER JOIN group_students
+ * prevents leaking unenrolled group history).
  */
 export async function findStudentPointTransactions(
   studentId: string,
   database: AppDatabase = db,
 ): Promise<StudentPointTransactionRecord[]> {
   const awardedByUsers = alias(users, 'awarded_by_users');
-  const rows = await database
+  const manualRows = await database
     .select({
       id: pointTransactions.id,
       groupId: pointTransactions.groupId,
@@ -591,10 +703,46 @@ export async function findStudentPointTransactions(
     .where(eq(pointTransactions.studentId, studentId))
     .orderBy(asc(pointTransactions.createdAt), asc(pointTransactions.id));
 
-  return rows.map((row) => ({
-    ...row,
-    amount: Number(row.amount),
-  }));
+  const awardRows = await database
+    .select({
+      id: activityAwards.id,
+      groupId: groupActivities.groupId,
+      amount: awardPointsSql().mapWith(Number),
+      awardedBy: activityAwards.awardedBy,
+      awardedByLogin: awardedByUsers.login,
+      createdAt: activityAwards.createdAt,
+      activityId: groupActivities.id,
+      activityName: groupActivities.name,
+      badgeName: groupActivities.badgeName,
+    })
+    .from(activityAwards)
+    .innerJoin(groupActivities, eq(activityAwards.activityId, groupActivities.id))
+    .innerJoin(
+      groupStudents,
+      and(
+        eq(groupStudents.groupId, groupActivities.groupId),
+        eq(groupStudents.studentId, activityAwards.studentId),
+      ),
+    )
+    .leftJoin(awardedByUsers, eq(activityAwards.awardedBy, awardedByUsers.id))
+    .where(eq(activityAwards.studentId, studentId))
+    .orderBy(asc(activityAwards.createdAt), asc(activityAwards.id));
+
+  return [
+    ...manualRows.map((row): StudentPointTransactionRecord => ({
+      ...row,
+      source: 'manual',
+      amount: Number(row.amount),
+      activityId: null,
+      activityName: null,
+      badgeName: null,
+    })),
+    ...awardRows.map((row): StudentPointTransactionRecord => ({
+      ...row,
+      source: 'activity',
+      comment: null,
+    })),
+  ].sort(compareHistoryEntries);
 }
 
 /**
