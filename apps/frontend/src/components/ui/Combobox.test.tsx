@@ -96,6 +96,24 @@ describe('Combobox', () => {
     expect(field.getAttribute('aria-activedescendant')).toBeNull();
   });
 
+  it('keeps Enter that selects an option from reaching a surrounding dialog', () => {
+    const onParentKeyDown = vi.fn();
+    render(
+      <div onKeyDown={onParentKeyDown}>
+        <Harness />
+      </div>,
+    );
+    fireEvent.keyDown(input(), { key: 'ArrowDown' });
+    onParentKeyDown.mockClear();
+    expect(fireEvent.keyDown(input(), { key: 'Enter' })).toBe(false);
+    expect(input().value).toBe('Algorytmy');
+    expect(onParentKeyDown).not.toHaveBeenCalled();
+
+    // With the list closed, Enter still reaches the parent (e.g. to confirm a dialog).
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(onParentKeyDown).toHaveBeenCalledTimes(1);
+  });
+
   it('closes on Escape and selects with a click', () => {
     const onChange = vi.fn();
     render(<Harness onChange={onChange} />);

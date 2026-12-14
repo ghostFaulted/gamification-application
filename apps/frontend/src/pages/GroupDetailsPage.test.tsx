@@ -1368,6 +1368,73 @@ describe('GroupDetailsPage activities section (SCRUM-144)', () => {
     ).toBe(true);
   });
 
+  it.each([
+    ['Dodaj aktywność', 'Nowa aktywność'],
+    ['Edytuj aktywność Kolokwium 1', 'Edycja aktywności'],
+    ['Usuń aktywność Kolokwium 1', 'Usuń aktywność'],
+  ])(
+    'does not open a pending history dialog over "%s" (%s) or after it is cancelled',
+    async (buttonName, dialogName) => {
+      let resolveHistory: ((value: Response) => void) | undefined;
+      const routes = okGroup();
+      routes['GET ' + GROUP_URL + '/activities'] = [() => jsonResponse(200, [activity])];
+      routes['GET ' + GROUP_URL + '/points'] = [
+        () =>
+          new Promise<Response>((res) => {
+            resolveHistory = res;
+          }),
+      ];
+      mockApi(routes);
+      renderPage();
+      await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+      await screen.findByRole('region', { name: 'Aktywności (1)' });
+
+      fireEvent.click(screen.getByRole('button', { name: historyButtonName('s500001') }));
+      await waitFor(() =>
+        expect(
+          screen
+            .getByRole('button', { name: historyButtonName('s500001') })
+            .getAttribute('aria-busy'),
+        ).toBe('true'),
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: buttonName }));
+      expect(await screen.findByRole('dialog', { name: dialogName })).toBeTruthy();
+
+      await act(async () => {
+        resolveHistory?.(
+          jsonResponse(200, [
+            {
+              studentId: 'id-1',
+              login: 's500001',
+              pointsTotal: 3,
+              transactions: [],
+            },
+          ]),
+        );
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+
+      expect(screen.getByRole('dialog', { name: dialogName })).toBeTruthy();
+      expect(screen.queryByRole('dialog', { name: 'Historia punktów' })).toBeNull();
+
+      fireEvent.click(
+        within(screen.getByRole('dialog', { name: dialogName })).getByRole('button', {
+          name: 'Anuluj',
+        }),
+      );
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(screen.queryByRole('dialog', { name: 'Historia punktów' })).toBeNull();
+      expect(
+        screen
+          .getByRole('button', { name: historyButtonName('s500001') })
+          .getAttribute('aria-busy'),
+      ).toBeNull();
+    },
+  );
+
   it('shows the activities error without blocking the student list', async () => {
     mockApi({
       ...okGroup(),

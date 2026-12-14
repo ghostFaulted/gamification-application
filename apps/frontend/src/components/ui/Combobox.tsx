@@ -122,8 +122,11 @@ export function Combobox<T>({
         break;
       case 'Enter':
         if (open && active >= 0) {
-          // Selecting an option must not submit the surrounding form.
+          // Selecting an option must not submit the surrounding form. preventDefault() alone is
+          // not enough inside a Dialog, whose Enter handler confirms without checking it, so
+          // the event also stays in the combobox (like Escape).
           event.preventDefault();
+          event.stopPropagation();
           select(matches[active]);
         }
         break;

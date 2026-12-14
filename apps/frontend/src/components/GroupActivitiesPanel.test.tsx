@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import type { ActivityTemplateDto, GroupActivityDto } from '@gamification/shared';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { GroupActivitiesPanel } from './GroupActivitiesPanel';
 import { jsonResponse, mockApi, type ApiHandler } from '../test/api';
@@ -462,5 +463,175 @@ describe('GroupActivitiesPanel save as template and delete', () => {
       await within(dialog).findByText('Aktywność nie istnieje lub została już usunięta.'),
     ).toBeTruthy();
     expect(screen.getByRole('dialog', { name: 'Usuń aktywność' })).toBeTruthy();
+  });
+});
+
+describe('GroupActivitiesPanel CodeRabbit review fixes (PR #59)', () => {
+  const template2: ActivityTemplateDto = { ...template, id: 't2', name: 'Egzamin', points: 30 };
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  async function fillScratch(dialog: HTMLElement, name: string) {
+    fireEvent.change(within(dialog).getByLabelText('Nazwa aktywności'), {
+      target: { value: name },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Liczba punktów'), { target: { value: '5' } });
+  }
+
+  it('chooses a template with Enter without submitting the form with the previous template', async () => {
+    const fetchMock = await renderPanel(
+      routes([], [template, template2], {
+        ['POST ' + ACTIVITIES_URL + '/from-template']: [
+          () => jsonResponse(201, { ...points, id: 'a5', name: 'Egzamin', points: 30 }),
+        ],
+      }),
+    );
+    await screen.findByText('Brak aktywności w grupie');
+    fireEvent.click(screen.getByRole('button', { name: 'Dodaj aktywność' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nowa aktywność' });
+    fireEvent.click(await within(dialog).findByRole('radio', { name: 'Z szablonu' }));
+
+    const combobox = within(dialog).getByRole('combobox', { name: 'Szablon' });
+    fireEvent.click(combobox);
+    fireEvent.click(within(dialog).getByRole('option', { name: /Projekt/ }));
+    expect((combobox as HTMLInputElement).value).toMatch(/^Projekt/);
+
+    // Reopen the list, move to the second template and select it with Enter.
+    fireEvent.keyDown(combobox, { key: 'ArrowDown' });
+    fireEvent.keyDown(combobox, { key: 'ArrowDown' });
+    fireEvent.keyDown(combobox, { key: 'Enter' });
+    await act(tick);
+
+    expect(calls(fetchMock, 'POST', ACTIVITIES_URL + '/from-template')).toHaveLength(0);
+    expect(screen.getByRole('dialog', { name: 'Nowa aktywność' })).toBeTruthy();
+    expect((combobox as HTMLInputElement).value).toMatch(/^Egzamin/);
+    expect(combobox.getAttribute('aria-expanded')).toBe('false');
+
+    // Enter with the list closed still submits, now with the newly chosen template.
+    fireEvent.keyDown(combobox, { key: 'Enter' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(bodyOf(calls(fetchMock, 'POST', ACTIVITIES_URL + '/from-template')[0])).toEqual({
+      templateId: 't2',
+    });
+  });
+
+  it('ignores a reload after delete that arrives after a newer activity was created', async () => {
+    let resolveReload: ((value: Response) => void) | undefined;
+    await renderPanel(
+      routes([points, badge], [template], {
+        ['DELETE ' + ACTIVITIES_URL + '/a2']: [() => new Response(null, { status: 204 })],
+        ['POST ' + ACTIVITIES_URL]: [
+          () => jsonResponse(201, { ...points, id: 'a3', name: 'Kartkówka' }),
+        ],
+        ['GET ' + ACTIVITIES_URL]: [
+          () => jsonResponse(200, [points, badge]),
+          () =>
+            new Promise<Response>((res) => {
+              resolveReload = res;
+            }),
+        ],
+      }),
+    );
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Usuń aktywność Aktywność na zajęciach' }),
+    );
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Usuń aktywność' })).getByRole('button', {
+        name: 'Usuń',
+      }),
+    );
+    await waitFor(() => expect(resolveReload).toBeDefined());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dodaj aktywność' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nowa aktywność' });
+    await fillScratch(dialog, 'Kartkówka');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Dodaj aktywność' }));
+    expect(await screen.findByText('Kartkówka')).toBeTruthy();
+
+    // The reload started after the delete still lists only "Kolokwium 1".
+    await act(async () => {
+      resolveReload?.(jsonResponse(200, [points]));
+      await tick();
+    });
+    expect(screen.getByText('Kartkówka')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Aktywności (2)' })).toBeTruthy();
+  });
+
+  it('shows an activity created while the list is still loading', async () => {
+    let resolveInitial: ((value: Response) => void) | undefined;
+    mockApi(
+      routes([], [template], {
+        ['POST ' + ACTIVITIES_URL]: [
+          () => jsonResponse(201, { ...points, id: 'a3', name: 'Kartkówka' }),
+        ],
+        ['GET ' + ACTIVITIES_URL]: [
+          () =>
+            new Promise<Response>((res) => {
+              resolveInitial = res;
+            }),
+          () => jsonResponse(200, [points, { ...points, id: 'a3', name: 'Kartkówka' }]),
+        ],
+      }),
+    );
+    render(<GroupActivitiesPanel groupId={GROUP_ID} />);
+    expect(await screen.findByText('Ładowanie aktywności…')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dodaj aktywność' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nowa aktywność' });
+    await fillScratch(dialog, 'Kartkówka');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Dodaj aktywność' }));
+    expect(await screen.findByText('Dodano aktywność „Kartkówka”.')).toBeTruthy();
+
+    expect(await screen.findByText('Kartkówka')).toBeTruthy();
+    // The initial load, sent before the create, must not replace the fresh list.
+    await act(async () => {
+      resolveInitial?.(jsonResponse(200, [points]));
+      await tick();
+    });
+    expect(screen.getByText('Kartkówka')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Aktywności (2)' })).toBeTruthy();
+  });
+
+  it('shows an activity created while the list showed an error', async () => {
+    await renderPanel(
+      routes([], [template], {
+        ['POST ' + ACTIVITIES_URL]: [
+          () => jsonResponse(201, { ...points, id: 'a3', name: 'Kartkówka' }),
+        ],
+        ['GET ' + ACTIVITIES_URL]: [
+          () => jsonResponse(500, { statusCode: 500, message: 'Internal server error' }),
+          () => jsonResponse(200, [{ ...points, id: 'a3', name: 'Kartkówka' }]),
+        ],
+      }),
+    );
+    expect(await screen.findByRole('button', { name: 'Spróbuj ponownie' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dodaj aktywność' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nowa aktywność' });
+    await fillScratch(dialog, 'Kartkówka');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Dodaj aktywność' }));
+
+    expect(await screen.findByText('Kartkówka')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Spróbuj ponownie' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Aktywności (1)' })).toBeTruthy();
+  });
+
+  it('tells the page when a create, edit or delete dialog is opened', async () => {
+    const onDialogOpen = vi.fn();
+    mockApi(routes([points]));
+    render(<GroupActivitiesPanel groupId={GROUP_ID} onDialogOpen={onDialogOpen} />);
+    await screen.findByText('Kolokwium 1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dodaj aktywność' }));
+    expect(onDialogOpen).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Anuluj' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edytuj aktywność Kolokwium 1' }));
+    expect(onDialogOpen).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Anuluj' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Usuń aktywność Kolokwium 1' }));
+    expect(onDialogOpen).toHaveBeenCalledTimes(3);
   });
 });

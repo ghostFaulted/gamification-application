@@ -211,6 +211,15 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
     }
   }
 
+  /** Drops a pending or already loaded points history, so it cannot open over another dialog. */
+  function cancelHistory() {
+    historyAbort.current?.abort();
+    historyRequestId.current += 1;
+    historyAbort.current = null;
+    setHistoryLoadingId(null);
+    setHistoryTarget(null);
+  }
+
   function openRemoveDialog(student: GroupStudentDto) {
     // Drop a history request or deferred history view, so it cannot open over the confirmation
     // or pop up after it is cancelled.
@@ -394,7 +403,7 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
             titleRef={studentsTitle}
           />
 
-          <GroupActivitiesPanel groupId={state.group.id} />
+          <GroupActivitiesPanel groupId={state.group.id} onDialogOpen={cancelHistory} />
 
           {removeTarget && (
             <DeleteStudentDialog

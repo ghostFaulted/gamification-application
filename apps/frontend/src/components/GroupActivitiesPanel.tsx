@@ -31,7 +31,14 @@ const TOAST_MS = 6000;
  * one from scratch or from a template, editing, saving as a template and deleting.
  * Grading students for an activity (SCRUM-145) is not part of this panel yet.
  */
-export function GroupActivitiesPanel({ groupId }: { groupId: string }) {
+export function GroupActivitiesPanel({
+  groupId,
+  onDialogOpen,
+}: {
+  groupId: string;
+  /** Called when a create, edit or delete dialog is opened from this panel. */
+  onDialogOpen?: () => void;
+}) {
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [form, setForm] = useState<FormState | null>(null);
@@ -40,13 +47,20 @@ export function GroupActivitiesPanel({ groupId }: { groupId: string }) {
   const [toast, setToast] = useState<Toast | null>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const focusTitleAfterDelete = useRef(false);
+  // Incremented on every local change to the list (create, edit, delete), so a list response
+  // requested before that change cannot overwrite the newer local state when it arrives.
+  const listVersion = useRef(0);
 
   useEffect(() => {
     const controller = new AbortController();
+    const version = listVersion.current;
     fetchGroupActivities(groupId, controller.signal)
-      .then((activities) => setState({ status: 'ready', activities }))
+      .then((activities) => {
+        if (version !== listVersion.current) return;
+        setState({ status: 'ready', activities });
+      })
       .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || version !== listVersion.current) return;
         setState({ status: 'error', message: activitiesLoadErrorMessage(error) });
       });
     return () => controller.abort();
@@ -69,26 +83,50 @@ export function GroupActivitiesPanel({ groupId }: { groupId: string }) {
     setAttempt((n) => n + 1);
   }
 
-  /** Reloads the list after a change; on failure keeps the current list and reports it. */
+  /**
+   * Reloads the list after a change; on failure keeps the current list and reports it.
+   * The response is ignored if the list changed locally after the request was sent.
+   */
   async function reload() {
+    const version = listVersion.current;
     try {
       const activities = await fetchGroupActivities(groupId);
+      if (version !== listVersion.current) return;
       setState({ status: 'ready', activities });
     } catch {
+      if (version !== listVersion.current) return;
       setToast({ type: 'error', message: 'Nie udało się odświeżyć listy aktywności.' });
+      // Without a list on screen (loading or error) the user needs the retry button.
+      setState((current) =>
+        current.status === 'ready'
+          ? current
+          : { status: 'error', message: activitiesLoadErrorMessage(undefined) },
+      );
     }
+  }
+
+  function openDialog(open: () => void) {
+    onDialogOpen?.();
+    open();
   }
 
   function handleSaved(activity: GroupActivityDto, mode: 'create' | 'edit') {
     setForm(null);
-    setState((current) => {
-      if (current.status !== 'ready') return current;
-      const activities =
-        mode === 'create'
-          ? [...current.activities, activity]
-          : current.activities.map((item) => (item.id === activity.id ? activity : item));
-      return { status: 'ready', activities };
-    });
+    listVersion.current += 1;
+    if (state.status === 'ready') {
+      setState((current) => {
+        if (current.status !== 'ready') return current;
+        const activities =
+          mode === 'create'
+            ? [...current.activities, activity]
+            : current.activities.map((item) => (item.id === activity.id ? activity : item));
+        return { status: 'ready', activities };
+      });
+    } else {
+      // Saved while the list was still loading or showed an error: the new activity cannot be
+      // added to a list that is not there, so load the fresh list from the server.
+      void reload();
+    }
     setToast({
       type: 'success',
       message:
@@ -120,6 +158,7 @@ export function GroupActivitiesPanel({ groupId }: { groupId: string }) {
 
   function handleDeleted(activity: { id: string; name: string }) {
     setDeleteTarget(null);
+    listVersion.current += 1;
     setState((current) =>
       current.status === 'ready'
         ? {
@@ -154,7 +193,7 @@ export function GroupActivitiesPanel({ groupId }: { groupId: string }) {
         <Button
           variant="secondary"
           className="activities__add"
-          onClick={() => setForm({ mode: 'create' })}
+          onClick={() => openDialog(() => setForm({ mode: 'create' }))}
         >
           Dodaj aktywność
         </Button>
@@ -227,7 +266,7 @@ export function GroupActivitiesPanel({ groupId }: { groupId: string }) {
                       <Button
                         variant="secondary"
                         aria-label={'Edytuj aktywność ' + activity.name}
-                        onClick={() => setForm({ mode: 'edit', activity })}
+                        onClick={() => openDialog(() => setForm({ mode: 'edit', activity }))}
                       >
                         Edytuj
                       </Button>
@@ -243,7 +282,7 @@ export function GroupActivitiesPanel({ groupId }: { groupId: string }) {
                       <Button
                         variant="danger-secondary"
                         aria-label={'Usuń aktywność ' + activity.name}
-                        onClick={() => setDeleteTarget(activity)}
+                        onClick={() => openDialog(() => setDeleteTarget(activity))}
                       >
                         Usuń
                       </Button>
