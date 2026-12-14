@@ -91,3 +91,38 @@ export interface ActivityAwardDto {
   createdAt: string;
   updatedAt: string;
 }
+
+/** Upper bound on entries in one bulk award request. */
+export const MAX_BULK_ACTIVITY_AWARDS = 500;
+
+/** One student in POST /api/groups/:id/activities/:activityId/awards. */
+export interface BulkActivityAwardEntry {
+  studentId: string;
+  /**
+   * Custom points for this student (>= 0, at most 2 decimal places). Only for 'points'
+   * activities; omitted or null inherits the activity's base points.
+   */
+  overridePoints?: number | null;
+}
+
+/** Body of POST /api/groups/:id/activities/:activityId/awards. */
+export interface BulkActivityAwardRequest {
+  /** 1..MAX_BULK_ACTIVITY_AWARDS entries. */
+  awards: BulkActivityAwardEntry[];
+}
+
+/**
+ * Response body of POST /api/groups/:id/activities/:activityId/awards.
+ * Student ids keep request order; each id appears in at most one list.
+ */
+export interface BulkActivityAwardReport {
+  activityId: string;
+  /** Awards created by this request. */
+  awarded: ActivityAwardDto[];
+  /** Students who already had an award for this activity; their award is left unchanged. */
+  alreadyAwardedStudentIds: string[];
+  /** Ids that are not students of the group; nothing was awarded to them. */
+  notInGroupStudentIds: string[];
+  /** Extra occurrences of a studentId repeated in the request (only the first one is used). */
+  duplicatesCount: number;
+}
