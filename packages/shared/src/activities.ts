@@ -91,3 +91,44 @@ export interface ActivityAwardDto {
   createdAt: string;
   updatedAt: string;
 }
+
+/** Upper bound on studentIds in one bulk award request. */
+export const MAX_BULK_ACTIVITY_AWARDS = 500;
+
+/** Largest overridePoints value that fits activity_awards.override_points (numeric(10,2)). */
+export const MAX_ACTIVITY_AWARD_OVERRIDE_POINTS = 99_999_999.99;
+
+/**
+ * Body of POST /api/groups/:id/activities/:activityId/awards: gives the same award to every
+ * listed student.
+ */
+export interface BulkActivityAwardRequest {
+  /** 1..MAX_BULK_ACTIVITY_AWARDS student ids; a repeated id counts once. */
+  studentIds: string[];
+  /**
+   * Custom points for every listed student: 0..MAX_ACTIVITY_AWARD_OVERRIDE_POINTS, at most
+   * 2 decimal places. Only for 'points' activities; omitted or null inherits the activity's
+   * base points.
+   */
+  overridePoints?: number | null;
+  /**
+   * When true, students who already have this award get override_points, awarded_by and
+   * updated_at replaced. When false or omitted, their award is left unchanged.
+   */
+  overwriteExisting?: boolean;
+}
+
+/**
+ * Response body of POST /api/groups/:id/activities/:activityId/awards.
+ * Logins keep request order; each student appears in at most one list.
+ */
+export interface BulkActivityAwardReport {
+  /** Students who received a new award. */
+  awardedLogins: string[];
+  /** Students whose existing award was overwritten (overwriteExisting = true). */
+  updatedLogins: string[];
+  /** Students who already had the award and were left unchanged (overwriteExisting not set). */
+  alreadyAwardedLogins: string[];
+  /** Requested users who are not students of the group; nothing was awarded to them. */
+  notInGroupLogins: string[];
+}
