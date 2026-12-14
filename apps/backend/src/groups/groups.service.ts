@@ -39,6 +39,7 @@ import {
   type GroupActivityRecord,
   type GroupCatalogRecord,
   type GroupRecord,
+  type PointHistoryEntryRecord,
 } from '../db';
 import { CsvParserService, type UploadedCsvFile } from '../users/csv-parser.service';
 import type {
@@ -146,6 +147,21 @@ function toActivityTemplateDto(record: ActivityTemplateRecord): ActivityTemplate
     createdBy: record.createdBy,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
+  };
+}
+
+function toPointHistoryItem(record: PointHistoryEntryRecord): PointTransactionHistoryItem {
+  return {
+    id: record.id,
+    amount: record.amount,
+    comment: record.comment,
+    awardedBy: record.awardedBy,
+    awardedByLogin: record.awardedByLogin,
+    createdAt: record.createdAt.toISOString(),
+    source: record.source,
+    activityId: record.activityId,
+    activityName: record.activityName,
+    badgeName: record.badgeName,
   };
 }
 
@@ -281,7 +297,7 @@ export class GroupsService {
   }
 
   /**
-   * Students of the group with pointsTotal and chronological transaction history.
+   * Students of the group with pointsTotal and chronological history (manual and activity awards).
    * GroupAccessGuard already checked ownership when used from the controller.
    */
   async listGroupPoints(actor: AuthUserPayload, groupId: string): Promise<GroupStudentPointsDto[]> {
@@ -293,14 +309,7 @@ export class GroupsService {
     const historyByStudent = new Map<string, GroupStudentPointsDto['transactions']>();
     for (const tx of transactions) {
       const list = historyByStudent.get(tx.studentId) ?? [];
-      list.push({
-        id: tx.id,
-        amount: tx.amount,
-        comment: tx.comment,
-        awardedBy: tx.awardedBy,
-        awardedByLogin: tx.awardedByLogin,
-        createdAt: tx.createdAt.toISOString(),
-      });
+      list.push(toPointHistoryItem(tx));
       historyByStudent.set(tx.studentId, list);
     }
 
@@ -320,14 +329,7 @@ export class GroupsService {
     const historyByGroup = new Map<string, PointTransactionHistoryItem[]>();
     for (const tx of transactions) {
       const list = historyByGroup.get(tx.groupId) ?? [];
-      list.push({
-        id: tx.id,
-        amount: tx.amount,
-        comment: tx.comment,
-        awardedBy: tx.awardedBy,
-        awardedByLogin: tx.awardedByLogin,
-        createdAt: tx.createdAt.toISOString(),
-      });
+      list.push(toPointHistoryItem(tx));
       historyByGroup.set(tx.groupId, list);
     }
 
@@ -347,7 +349,7 @@ export class GroupsService {
 
   /**
    * Awards points to a student in the group. Each call inserts a new transaction
-   * (never overwrites) and returns the new SUM as pointsTotal.
+   * (never overwrites) and returns the new pointsTotal (manual + activity awards).
    * GroupAccessGuard already checked ownership when used from the controller.
    */
   async awardPoints(

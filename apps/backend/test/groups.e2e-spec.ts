@@ -59,6 +59,20 @@ const STUDENT_1: UserSummary = {
   role: 'student',
 };
 
+interface SeededActivityAward {
+  id: string;
+  groupId: string;
+  studentId: string;
+  activityId: string;
+  activityName: string;
+  /** Base points of a 'points' activity; null for a badge. */
+  points: number | null;
+  badgeName: string | null;
+  overridePoints: number | null;
+  awardedBy: string | null;
+  createdAt: Date;
+}
+
 class NoRevokedTokensRepository extends RevokedTokensRepository {
   async revoke(): Promise<void> {}
   async isRevoked(): Promise<boolean> {
@@ -67,6 +81,14 @@ class NoRevokedTokensRepository extends RevokedTokensRepository {
 }
 
 const SEED_USERS: readonly UserSummary[] = [LECTURER_1, LECTURER_2, ADMIN_1, STUDENT_1];
+
+/** Activity fields of a manual history row. */
+const MANUAL_HISTORY_FIELDS = {
+  source: 'manual',
+  activityId: null,
+  activityName: null,
+  badgeName: null,
+} as const;
 
 function coursePayload(
   overrides: Partial<{
@@ -109,12 +131,15 @@ class InMemoryGroupsRepository extends GroupsRepository {
   readonly students = new Map<string, Array<Omit<GroupStudentRecord, 'pointsTotal'>>>();
   /** Point awards; each awardPoints call appends a row. */
   readonly pointTransactions: PointTransactionRecord[] = [];
+  /** Activity awards seeded directly by tests (the award endpoints live in activities.e2e). */
+  readonly activityAwards: SeededActivityAward[] = [];
 
   reset(): void {
     this.courses.clear();
     this.groups.clear();
     this.students.clear();
     this.pointTransactions.length = 0;
+    this.activityAwards.length = 0;
     this.users.clear();
     for (const user of SEED_USERS) {
       this.users.set(user.id, user);
@@ -227,21 +252,47 @@ class InMemoryGroupsRepository extends GroupsRepository {
       );
 
     const enrolledGroupIds = new Set(enrolledGroups.map((g) => g.groupId));
-    const transactions = this.pointTransactions
-      .filter((row) => row.studentId === studentId && enrolledGroupIds.has(row.groupId))
-      .slice()
-      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
-      .map((row) => ({
-        id: row.id,
-        groupId: row.groupId,
-        amount: Number(row.amount),
-        comment: row.comment,
-        awardedBy: row.awardedBy,
-        awardedByLogin: row.awardedBy ? (this.users.get(row.awardedBy)?.login ?? null) : null,
-        createdAt: row.createdAt,
-      }));
+    const transactions = this.historyEntries().filter(
+      (row) => row.studentId === studentId && enrolledGroupIds.has(row.groupId),
+    );
 
     return { groups: enrolledGroups, transactions };
+  }
+
+  /** Manual transactions and activity awards of all groups, oldest first (then by id). */
+  private historyEntries(): Array<GroupPointTransactionRecord & { groupId: string }> {
+    const loginOf = (id: string | null) => (id ? (this.users.get(id)?.login ?? null) : null);
+    const manual = this.pointTransactions.map((row) => ({
+      id: row.id,
+      groupId: row.groupId,
+      studentId: row.studentId,
+      source: 'manual' as const,
+      amount: Number(row.amount),
+      comment: row.comment,
+      awardedBy: row.awardedBy,
+      awardedByLogin: loginOf(row.awardedBy),
+      createdAt: row.createdAt,
+      activityId: null,
+      activityName: null,
+      badgeName: null,
+    }));
+    const awards = this.activityAwards.map((award) => ({
+      id: award.id,
+      groupId: award.groupId,
+      studentId: award.studentId,
+      source: 'activity' as const,
+      amount: award.overridePoints ?? award.points ?? 0,
+      comment: null,
+      awardedBy: award.awardedBy,
+      awardedByLogin: loginOf(award.awardedBy),
+      createdAt: award.createdAt,
+      activityId: award.activityId,
+      activityName: award.activityName,
+      badgeName: award.badgeName,
+    }));
+    return [...manual, ...awards].sort(
+      (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id),
+    );
   }
 
   async findGroupCatalog(filter: FindGroupCatalogFilter = {}): Promise<GroupCatalogRecord[]> {
@@ -332,6 +383,11 @@ class InMemoryGroupsRepository extends GroupsRepository {
         this.pointTransactions.splice(i, 1);
       }
     }
+    for (let i = this.activityAwards.length - 1; i >= 0; i -= 1) {
+      if (this.activityAwards[i].groupId === id) {
+        this.activityAwards.splice(i, 1);
+      }
+    }
     return deleted;
   }
 
@@ -368,25 +424,13 @@ class InMemoryGroupsRepository extends GroupsRepository {
   }
 
   private sumPoints(groupId: string, studentId: string): number {
-    return this.pointTransactions
+    return this.historyEntries()
       .filter((row) => row.groupId === groupId && row.studentId === studentId)
-      .reduce((sum, row) => sum + Number(row.amount), 0);
+      .reduce((sum, row) => sum + row.amount, 0);
   }
 
   async findGroupPointTransactions(groupId: string): Promise<GroupPointTransactionRecord[]> {
-    return this.pointTransactions
-      .filter((row) => row.groupId === groupId)
-      .slice()
-      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
-      .map((row) => ({
-        id: row.id,
-        studentId: row.studentId,
-        amount: Number(row.amount),
-        comment: row.comment,
-        awardedBy: row.awardedBy,
-        awardedByLogin: row.awardedBy ? (this.users.get(row.awardedBy)?.login ?? null) : null,
-        createdAt: row.createdAt,
-      }));
+    return this.historyEntries().filter((row) => row.groupId === groupId);
   }
 
   async findGroupPointsSnapshot(groupId: string): Promise<GroupPointsSnapshot> {
@@ -2023,6 +2067,7 @@ describe('Courses and Groups CRUD (e2e)', () => {
               awardedBy: LECTURER_1.id,
               awardedByLogin: LECTURER_1.login,
               createdAt: expect.any(String),
+              ...MANUAL_HISTORY_FIELDS,
             },
             {
               id: expect.any(String),
@@ -2031,6 +2076,7 @@ describe('Courses and Groups CRUD (e2e)', () => {
               awardedBy: ADMIN_1.id,
               awardedByLogin: ADMIN_1.login,
               createdAt: expect.any(String),
+              ...MANUAL_HISTORY_FIELDS,
             },
           ],
         },
@@ -2038,6 +2084,118 @@ describe('Courses and Groups CRUD (e2e)', () => {
       expect(res.body[0].transactions[0].createdAt <= res.body[0].transactions[1].createdAt).toBe(
         true,
       );
+    });
+
+    it('adds activity awards (override, base points, badge as 0) to totals and history (SCRUM-155)', async () => {
+      const { groupId } = await createGroupWithStudent();
+      await request(app.getHttpServer())
+        .post(`/api/groups/${groupId}/students/${STUDENT_1.id}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ amount: 2, comment: 'Ręcznie' })
+        .expect(201);
+      const [manual] = repository.pointTransactions.filter((row) => row.groupId === groupId);
+      manual.createdAt = new Date('2026-12-01T10:00:00.000Z');
+
+      const award = (overrides: Partial<SeededActivityAward>): SeededActivityAward => ({
+        id: randomUUID(),
+        groupId,
+        studentId: STUDENT_1.id,
+        activityId: randomUUID(),
+        activityName: 'Lab',
+        points: 5,
+        badgeName: null,
+        overridePoints: null,
+        awardedBy: LECTURER_1.id,
+        createdAt: new Date('2026-12-01T09:00:00.000Z'),
+        ...overrides,
+      });
+      const baseAward = award({ activityName: 'Lab 1' });
+      const overrideAward = award({
+        activityName: 'Lab 2',
+        overridePoints: 3.5,
+        awardedBy: ADMIN_1.id,
+        createdAt: new Date('2026-12-01T11:00:00.000Z'),
+      });
+      const badgeAward = award({
+        activityName: 'Odznaka',
+        points: null,
+        badgeName: 'Pionier',
+        createdAt: new Date('2026-12-01T12:00:00.000Z'),
+      });
+      repository.activityAwards.push(overrideAward, badgeAward, baseAward);
+
+      const res = await request(app.getHttpServer())
+        .get(`/api/groups/${groupId}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(200);
+
+      expect(res.body).toEqual([
+        {
+          studentId: STUDENT_1.id,
+          login: STUDENT_1.login,
+          pointsTotal: 10.5,
+          transactions: [
+            {
+              id: baseAward.id,
+              amount: 5,
+              comment: null,
+              awardedBy: LECTURER_1.id,
+              awardedByLogin: LECTURER_1.login,
+              createdAt: '2026-12-01T09:00:00.000Z',
+              source: 'activity',
+              activityId: baseAward.activityId,
+              activityName: 'Lab 1',
+              badgeName: null,
+            },
+            {
+              id: manual.id,
+              amount: 2,
+              comment: 'Ręcznie',
+              awardedBy: LECTURER_1.id,
+              awardedByLogin: LECTURER_1.login,
+              createdAt: '2026-12-01T10:00:00.000Z',
+              ...MANUAL_HISTORY_FIELDS,
+            },
+            {
+              id: overrideAward.id,
+              amount: 3.5,
+              comment: null,
+              awardedBy: ADMIN_1.id,
+              awardedByLogin: ADMIN_1.login,
+              createdAt: '2026-12-01T11:00:00.000Z',
+              source: 'activity',
+              activityId: overrideAward.activityId,
+              activityName: 'Lab 2',
+              badgeName: null,
+            },
+            {
+              id: badgeAward.id,
+              amount: 0,
+              comment: null,
+              awardedBy: LECTURER_1.id,
+              awardedByLogin: LECTURER_1.login,
+              createdAt: '2026-12-01T12:00:00.000Z',
+              source: 'activity',
+              activityId: badgeAward.activityId,
+              activityName: 'Odznaka',
+              badgeName: 'Pionier',
+            },
+          ],
+        },
+      ]);
+
+      const students = await request(app.getHttpServer())
+        .get(`/api/groups/${groupId}/students`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(200);
+      expect(students.body[0].pointsTotal).toBe(10.5);
+
+      const awarded = await request(app.getHttpServer())
+        .post(`/api/groups/${groupId}/students/${STUDENT_1.id}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ amount: -1 })
+        .expect(201);
+      expect(awarded.body.pointsTotal).toBe(9.5);
     });
 
     it('returns 403 for another lecturer, 401 without a session and 403 for a student', async () => {
@@ -2351,6 +2509,7 @@ describe('Courses and Groups CRUD (e2e)', () => {
               awardedBy: LECTURER_1.id,
               awardedByLogin: 'lecturer1',
               createdAt: '2026-12-01T11:00:00.000Z',
+              ...MANUAL_HISTORY_FIELDS,
             },
             {
               id: ownAwards[1].id,
@@ -2359,6 +2518,7 @@ describe('Courses and Groups CRUD (e2e)', () => {
               awardedBy: null,
               awardedByLogin: null,
               createdAt: '2026-12-01T11:05:00.000Z',
+              ...MANUAL_HISTORY_FIELDS,
             },
           ],
         },
@@ -2389,6 +2549,69 @@ describe('Courses and Groups CRUD (e2e)', () => {
         .set('Cookie', cookieFor(STUDENT_1))
         .expect(200);
       expect(afterUnenroll.body.map((g: { groupId: string }) => g.groupId)).toEqual([groupB]);
+    });
+
+    it('includes own activity awards and badges, but not other students or groups (SCRUM-155)', async () => {
+      const courseRes = await request(app.getHttpServer())
+        .post('/api/courses')
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send(coursePayload({ name: 'Algorytmy', code: 'ALG' }))
+        .expect(201);
+      const groupId = (
+        await request(app.getHttpServer())
+          .post('/api/groups')
+          .set('Cookie', cookieFor(LECTURER_1))
+          .send({ courseId: courseRes.body.id, name: 'Grupa A' })
+          .expect(201)
+      ).body.id as string;
+      const now = new Date('2026-12-01T10:00:00.000Z');
+      repository.users.set(STUDENT_2_ID, { id: STUDENT_2_ID, login: 's500999', role: 'student' });
+      repository.students.set(groupId, [
+        { id: STUDENT_1.id, login: STUDENT_1.login, assignedAt: now },
+        { id: STUDENT_2_ID, login: 's500999', assignedAt: now },
+      ]);
+
+      const base = {
+        groupId,
+        activityId: randomUUID(),
+        activityName: 'Lab',
+        points: 4,
+        badgeName: null,
+        overridePoints: null,
+        awardedBy: LECTURER_1.id,
+        createdAt: now,
+      };
+      const own = { ...base, id: randomUUID(), studentId: STUDENT_1.id, overridePoints: 1.5 };
+      const badge = {
+        ...base,
+        id: randomUUID(),
+        studentId: STUDENT_1.id,
+        activityId: randomUUID(),
+        activityName: 'Odznaka',
+        points: null,
+        badgeName: 'Pionier',
+        createdAt: new Date('2026-12-01T11:00:00.000Z'),
+      };
+      const foreign = { ...base, id: randomUUID(), studentId: STUDENT_2_ID };
+      repository.activityAwards.push(own, badge, foreign);
+
+      const res = await request(app.getHttpServer())
+        .get('/api/student/points')
+        .set('Cookie', cookieFor(STUDENT_1))
+        .expect(200);
+
+      expect(res.body).toHaveLength(1);
+      expect(res.body[0].pointsTotal).toBe(1.5);
+      expect(res.body[0].transactions).toEqual([
+        expect.objectContaining({ id: own.id, source: 'activity', amount: 1.5, badgeName: null }),
+        expect.objectContaining({
+          id: badge.id,
+          source: 'activity',
+          amount: 0,
+          badgeName: 'Pionier',
+        }),
+      ]);
+      expect(JSON.stringify(res.body)).not.toContain(foreign.id);
     });
   });
 

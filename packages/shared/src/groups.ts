@@ -102,7 +102,8 @@ export interface GroupStudentDto {
   /** ISO timestamp of adding the student to the group. */
   assignedAt: string;
   /**
-   * Sum of point_transactions for this student in the group.
+   * Manual point transactions plus activity awards (override or base points; badges add 0)
+   * for this student in the group.
    * The API always sends it (0 when there are no awards). Optional only so older
    * clients/types without the field still compile; the frontend treats missing as 0.
    */
@@ -136,20 +137,40 @@ export interface AwardPointsResponse {
   /** User id of the lecturer or admin who awarded the points. */
   awardedBy: string;
   createdAt: string;
-  /** New total for this student in the group after applying `amount` (SQL SUM). */
+  /** New total for this student in the group after applying `amount` (same as GroupStudentDto.pointsTotal). */
   pointsTotal: number;
 }
 
-/** One history row from GET /api/groups/:id/points and GET /api/student/points (chronological). */
+/** Where a history row comes from: a manual point award or an activity award. */
+export type PointHistorySource = 'manual' | 'activity';
+
+/**
+ * One history row from GET /api/groups/:id/points and GET /api/student/points (chronological).
+ * Manual awards and activity awards share one list; amounts always add up to pointsTotal.
+ */
 export interface PointTransactionHistoryItem {
+  /** point_transactions id for manual rows, activity_awards id for activity rows. */
   id: string;
+  /** Manual delta; for activities override or base points, 0 for a badge. */
   amount: number;
+  /** Always null for activity rows. */
   comment: string | null;
   /** Null if the awarding account was deleted. */
   awardedBy: string | null;
   /** Login of the awarding user; null if the account was deleted. */
   awardedByLogin: string | null;
   createdAt: string;
+  /**
+   * The API always sends source, activityId, activityName and badgeName. They are optional
+   * only so older clients/types without them still compile; missing source means 'manual'.
+   */
+  source?: PointHistorySource;
+  /** Null for manual rows. */
+  activityId?: string | null;
+  /** Null for manual rows. */
+  activityName?: string | null;
+  /** Set only for badge activities. */
+  badgeName?: string | null;
 }
 
 /**
@@ -159,9 +180,9 @@ export interface PointTransactionHistoryItem {
 export interface GroupStudentPointsDto {
   studentId: string;
   login: string;
-  /** SUM(amount) for this student in the group. */
+  /** Manual transactions plus activity awards for this student in the group. */
   pointsTotal: number;
-  /** Awards oldest first. */
+  /** Manual and activity awards, oldest first. */
   transactions: PointTransactionHistoryItem[];
 }
 
