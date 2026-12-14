@@ -344,4 +344,236 @@ describe('GroupFormPage', () => {
     expect(await screen.findByText('Lista grup')).toBeTruthy();
     expect(screen.getByTestId('toast').textContent).toBe('Zapisano zmiany w grupie „Nowa”.');
   });
+
+  describe('deleting a group from the edit page (SCRUM-135, SCRUM-136)', () => {
+    const CONFIRM_LABEL = 'Wpisz nazwę grupy, aby potwierdzić';
+
+    function confirmButton(): HTMLButtonElement {
+      const dialog = screen.getByRole('dialog', { name: 'Usuń grupę' });
+      return within(dialog).getByRole('button', { name: 'Usuń' }) as HTMLButtonElement;
+    }
+
+    it('shows "Usuń grupę" below the form, outside it and separate from "Zapisz zmiany"', async () => {
+      mockApi({ [`GET /api/groups/${GROUP_ID}`]: [() => jsonResponse(200, group)] });
+      renderEdit();
+      await screen.findByRole('heading', { name: 'Edycja grupy' });
+
+      const deleteButton = screen.getByRole('button', { name: 'Usuń grupę' });
+      const saveButton = screen.getByRole('button', { name: 'Zapisz zmiany' });
+      expect(deleteButton.closest('form')).toBeNull();
+      expect(deleteButton.closest('section')?.contains(saveButton)).toBe(false);
+      // The delete section comes after the form in the page order.
+      expect(
+        saveButton.compareDocumentPosition(deleteButton) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(deleteButton.className).toContain('ui-button--danger-secondary');
+    });
+
+    it('does not offer deleting a group on the create page', async () => {
+      mockApi({ 'GET /api/courses': [() => jsonResponse(200, [COURSE_A])] });
+      renderCreate();
+      await screen.findByRole('heading', { name: 'Nowa grupa' });
+
+      expect(screen.queryByRole('button', { name: 'Usuń grupę' })).toBeNull();
+      expect(screen.queryByRole('heading', { name: 'Usuwanie grupy' })).toBeNull();
+    });
+
+    it('enables "Usuń" only after the exact group name is typed', async () => {
+      mockApi({ [`GET /api/groups/${GROUP_ID}`]: [() => jsonResponse(200, group)] });
+      renderEdit();
+      await screen.findByRole('heading', { name: 'Edycja grupy' });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Usuń grupę' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Usuń grupę' });
+      expect(
+        within(dialog).getByText(/Usunąć grupę „Programowanie obiektowe – gr. 2”\?/),
+      ).toBeTruthy();
+      expect(
+        within(dialog).getByText(/Studenci zostaną z niej wypisani \(2 studentów\)/),
+      ).toBeTruthy();
+      const input = within(dialog).getByLabelText(CONFIRM_LABEL) as HTMLInputElement;
+      expect(confirmButton().disabled).toBe(true);
+      expect(confirmButton().className).toContain('ui-button--danger');
+      expect(within(dialog).getByRole('button', { name: 'Anuluj' }).className).toContain(
+        'ui-button--secondary',
+      );
+
+      // Different case, surrounding spaces or a prefix are not the exact name.
+      for (const value of [
+        group.name.toLowerCase(),
+        ` ${group.name}`,
+        `${group.name} `,
+        group.name.slice(0, -1),
+      ]) {
+        fireEvent.change(input, { target: { value } });
+        expect(confirmButton().disabled).toBe(true);
+      }
+
+      fireEvent.change(input, { target: { value: group.name } });
+      expect(confirmButton().disabled).toBe(false);
+
+      fireEvent.change(input, { target: { value: '' } });
+      expect(confirmButton().disabled).toBe(true);
+    });
+
+    it('does not delete when Enter is pressed before the name matches', async () => {
+      const fetchMock = mockApi({
+        [`GET /api/groups/${GROUP_ID}`]: [() => jsonResponse(200, group)],
+        [`DELETE /api/groups/${GROUP_ID}`]: [() => new Response(null, { status: 204 })],
+      });
+      renderEdit();
+      await screen.findByRole('heading', { name: 'Edycja grupy' });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Usuń grupę' }));
+      const input = await screen.findByLabelText(CONFIRM_LABEL);
+      fireEvent.change(input, { target: { value: 'Programowanie' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      fireEvent.click(confirmButton());
+
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) => url === `/api/groups/${GROUP_ID}` && init?.method === 'DELETE',
+        ),
+      ).toBe(false);
+      expect(screen.getByRole('dialog', { name: 'Usuń grupę' })).toBeTruthy();
+    });
+
+    it('closes the dialog on cancel without deleting and asks for the name again', async () => {
+      const fetchMock = mockApi({
+        [`GET /api/groups/${GROUP_ID}`]: [() => jsonResponse(200, group)],
+      });
+      renderEdit();
+      await screen.findByRole('heading', { name: 'Edycja grupy' });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Usuń grupę' }));
+      const input = await screen.findByLabelText(CONFIRM_LABEL);
+      fireEvent.change(input, { target: { value: group.name } });
+      const dialog = screen.getByRole('dialog', { name: 'Usuń grupę' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Anuluj' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) => url === `/api/groups/${GROUP_ID}` && init?.method === 'DELETE',
+        ),
+      ).toBe(false);
+      expect(screen.getByRole('heading', { name: 'Edycja grupy' })).toBeTruthy();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Usuń grupę' }));
+      expect(((await screen.findByLabelText(CONFIRM_LABEL)) as HTMLInputElement).value).toBe('');
+      expect(confirmButton().disabled).toBe(true);
+    });
+
+    it('deletes the group after the name is confirmed and returns to the list with a toast', async () => {
+      const fetchMock = mockApi({
+        [`GET /api/groups/${GROUP_ID}`]: [() => jsonResponse(200, group)],
+        [`DELETE /api/groups/${GROUP_ID}`]: [() => new Response(null, { status: 204 })],
+      });
+      renderEdit();
+      await screen.findByRole('heading', { name: 'Edycja grupy' });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Usuń grupę' }));
+      fireEvent.change(await screen.findByLabelText(CONFIRM_LABEL), {
+        target: { value: group.name },
+      });
+      fireEvent.click(confirmButton());
+
+      expect(await screen.findByText('Lista grup')).toBeTruthy();
+      expect(screen.getByTestId('toast').textContent).toBe(
+        'Usunięto grupę „Programowanie obiektowe – gr. 2”.',
+      );
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) => url === `/api/groups/${GROUP_ID}` && init?.method === 'DELETE',
+        ),
+      ).toBe(true);
+    });
+
+    it('keeps the dialog open and shows a Polish error when deletion fails', async () => {
+      mockApi({
+        [`GET /api/groups/${GROUP_ID}`]: [() => jsonResponse(200, group)],
+        [`DELETE /api/groups/${GROUP_ID}`]: [
+          () => jsonResponse(403, { statusCode: 403, message: 'Forbidden' }),
+        ],
+      });
+      renderEdit();
+      await screen.findByRole('heading', { name: 'Edycja grupy' });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Usuń grupę' }));
+      fireEvent.change(await screen.findByLabelText(CONFIRM_LABEL), {
+        target: { value: group.name },
+      });
+      fireEvent.click(confirmButton());
+
+      expect((await screen.findByRole('alert')).textContent).toBe('Nie masz dostępu do tej grupy.');
+      expect(screen.getByRole('dialog', { name: 'Usuń grupę' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Edycja grupy' })).toBeTruthy();
+    });
+
+    it('confirms against the saved group name, not an unsaved change in the form', async () => {
+      mockApi({ [`GET /api/groups/${GROUP_ID}`]: [() => jsonResponse(200, group)] });
+      renderEdit();
+      await screen.findByRole('heading', { name: 'Edycja grupy' });
+
+      fireEvent.change(screen.getByLabelText('Nazwa grupy'), { target: { value: 'Nowa nazwa' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Usuń grupę' }));
+      const input = await screen.findByLabelText(CONFIRM_LABEL);
+
+      fireEvent.change(input, { target: { value: 'Nowa nazwa' } });
+      expect(confirmButton().disabled).toBe(true);
+      fireEvent.change(input, { target: { value: group.name } });
+      expect(confirmButton().disabled).toBe(false);
+    });
+
+    describe('group names containing line breaks', () => {
+      async function openDeleteFor(name: string) {
+        mockApi({ [`GET /api/groups/${GROUP_ID}`]: [() => jsonResponse(200, { ...group, name })] });
+        renderEdit();
+        await screen.findByRole('heading', { name: 'Edycja grupy' });
+        fireEvent.click(screen.getByRole('button', { name: 'Usuń grupę' }));
+        const field = (await screen.findByLabelText(CONFIRM_LABEL)) as
+          HTMLInputElement | HTMLTextAreaElement;
+        return field;
+      }
+
+      it.each([
+        ['LF', 'Grupa\nA'],
+        ['CRLF', 'Grupa\r\nA'],
+        ['CR', 'Grupa\rA'],
+      ])(
+        'uses a multiline field for a name with %s and enables "Usuń" on the exact name',
+        async (_kind, name) => {
+          const field = await openDeleteFor(name);
+
+          expect(field.tagName).toBe('TEXTAREA');
+          expect(confirmButton().disabled).toBe(true);
+
+          // Like a browser, the field reports typed line breaks as LF.
+          fireEvent.change(field, { target: { value: 'Grupa\n' } });
+          expect(confirmButton().disabled).toBe(true);
+          fireEvent.change(field, { target: { value: 'grupa\na' } });
+          expect(confirmButton().disabled).toBe(true);
+          fireEvent.change(field, { target: { value: 'Grupa\nA ' } });
+          expect(confirmButton().disabled).toBe(true);
+
+          fireEvent.change(field, { target: { value: 'Grupa\nA' } });
+          expect(confirmButton().disabled).toBe(false);
+        },
+      );
+
+      it('does not delete a group with a line break in its name on Enter in the multiline field', async () => {
+        const name = 'Grupa\nA';
+        const field = await openDeleteFor(name);
+
+        fireEvent.keyDown(field, { key: 'Enter' });
+        expect(confirmButton().disabled).toBe(true);
+        expect(screen.getByRole('dialog', { name: 'Usuń grupę' })).toBeTruthy();
+      });
+
+      it('keeps the single-line field for names without line breaks', async () => {
+        const field = await openDeleteFor(group.name);
+        expect(field.tagName).toBe('INPUT');
+      });
+    });
+  });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type Ref } from 'react';
 import type { AwardPointsResponse, GroupDto, GroupStudentDto } from '@gamification/shared';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import {
   fetchGroup,
   fetchGroupPoints,
@@ -10,7 +10,6 @@ import {
   studentPointsEntry,
 } from '../api/groups';
 import { AwardPointsDialog } from '../components/AwardPointsDialog';
-import { DeleteGroupDialog } from '../components/DeleteGroupDialog';
 import { DeleteStudentDialog } from '../components/DeleteStudentDialog';
 import { ImportError, validateCsvFile } from '../api/users';
 import { GroupStudentsTable } from '../components/GroupStudentsTable';
@@ -56,7 +55,6 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
   // Set when an import succeeded but reloading the student list failed; the current list stays.
   const [refreshError, setRefreshError] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<GroupStudentDto | null>(null);
   const studentsTitle = useRef<HTMLHeadingElement>(null);
   const focusTitleAfterRemoval = useRef(false);
@@ -70,7 +68,6 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
   } | null>(null);
   const [historyLoadingId, setHistoryLoadingId] = useState<string | null>(null);
   const [externalAward, setExternalAward] = useState<AwardPointsResponse | null>(null);
-  const navigate = useNavigate();
   const fileInput = useRef<HTMLInputElement>(null);
   const refreshAbort = useRef<AbortController | null>(null);
   // Students confirmed removed on this page; filtered out of list responses that were already in flight.
@@ -359,9 +356,6 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
               >
                 {importState.status === 'uploading' ? 'Importowanie…' : 'Import studentów z CSV'}
               </Button>
-              <Button variant="danger-secondary" onClick={() => setDeleteOpen(true)}>
-                Usuń grupę
-              </Button>
             </div>
           </header>
 
@@ -399,20 +393,6 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
               student={removeTarget}
               onCancel={() => setRemoveTarget(null)}
               onRemoved={handleStudentRemoved}
-            />
-          )}
-
-          {deleteOpen && (
-            <DeleteGroupDialog
-              group={{
-                id: state.group.id,
-                name: state.group.name,
-                studentCount: state.students.length,
-              }}
-              onCancel={() => setDeleteOpen(false)}
-              onDeleted={(name) => {
-                void navigate(GROUPS_LIST_PATH, { state: { toast: `Usunięto grupę „${name}”.` } });
-              }}
             />
           )}
 

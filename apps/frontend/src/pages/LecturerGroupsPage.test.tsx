@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { AuthUser, GroupDto } from '@gamification/shared';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AuthContext, type AuthContextValue } from '../auth/AuthContext';
@@ -98,7 +98,8 @@ describe('LecturerGroupsPage', () => {
     expect(
       populated.getByRole('link', { name: `Edytuj grupę ${group.name}` }).getAttribute('href'),
     ).toBe(`/lecturer/groups/${group.id}/edit`);
-    expect(populated.getByRole('button', { name: `Usuń grupę ${group.name}` })).toBeTruthy();
+    // Deleting moved to the edit page (SCRUM-135).
+    expect(populated.queryByRole('button', { name: /Usuń/ })).toBeNull();
     expect(populated.getByText('Programowanie obiektowe (PO) · zimowy 2026/2027')).toBeTruthy();
     expect(populated.getByText('Wtorek 10:15')).toBeTruthy();
     expect(populated.getByText('2 studentów')).toBeTruthy();
@@ -170,62 +171,17 @@ describe('LecturerGroupsPage', () => {
     expect(await screen.findByRole('heading', { level: 2, name: emptyGroup.name })).toBeTruthy();
   });
 
-  it('asks for confirmation before deleting a group and refreshes the list', async () => {
-    const fetchMock = mockApi({
-      'GET /api/groups': [
-        () => jsonResponse(200, [group, emptyGroup]),
-        () => jsonResponse(200, [emptyGroup]),
-      ],
-      [`DELETE /api/groups/${group.id}`]: [() => new Response(null, { status: 204 })],
-    });
+  it('does not offer deleting a group on the cards; deletion is on the edit page', async () => {
+    mockApi({ 'GET /api/groups': [() => jsonResponse(200, [group, emptyGroup])] });
     renderPage();
     await screen.findByRole('heading', { level: 2, name: group.name });
 
-    fireEvent.click(screen.getByRole('button', { name: `Usuń grupę ${group.name}` }));
-    expect(await screen.findByRole('dialog', { name: 'Usuń grupę' })).toBeTruthy();
-    expect(screen.getByText(/Usunąć grupę „Programowanie obiektowe – gr. 2”\?/)).toBeTruthy();
-    expect(screen.getByText(/Studenci zostaną z niej wypisani \(2 studentów\)/)).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Anuluj' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(screen.getByRole('heading', { level: 2, name: group.name })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: `Usuń grupę ${group.name}` }));
-    fireEvent.click(screen.getByRole('button', { name: 'Usuń' }));
-
-    expect(
-      await screen.findByText('Usunięto grupę „Programowanie obiektowe – gr. 2”.'),
-    ).toBeTruthy();
-    await waitFor(() => expect(screen.queryByRole('heading', { name: group.name })).toBeNull());
-    expect(screen.getByRole('heading', { level: 2, name: emptyGroup.name })).toBeTruthy();
-    expect(
-      fetchMock.mock.calls.some(
-        ([url, init]) => url === `/api/groups/${group.id}` && init?.method === 'DELETE',
-      ),
-    ).toBe(true);
+    expect(screen.queryByRole('button', { name: /Usuń/ })).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('link', { name: `Edytuj grupę ${group.name}` })).toBeTruthy();
   });
 
-  it('keeps the list and shows a Polish error when deletion fails', async () => {
-    mockApi({
-      'GET /api/groups': [() => jsonResponse(200, [group])],
-      [`DELETE /api/groups/${group.id}`]: [
-        () => jsonResponse(500, { statusCode: 500, message: 'Internal server error' }),
-      ],
-    });
-    renderPage();
-    await screen.findByRole('heading', { level: 2, name: group.name });
-
-    fireEvent.click(screen.getByRole('button', { name: `Usuń grupę ${group.name}` }));
-    fireEvent.click(screen.getByRole('button', { name: 'Usuń' }));
-
-    expect((await screen.findByRole('alert')).textContent).toBe(
-      'Nie udało się usunąć grupy. Spróbuj ponownie.',
-    );
-    expect(screen.getByRole('dialog', { name: 'Usuń grupę' })).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 2, name: group.name })).toBeTruthy();
-  });
-
-  it('navigates to the group page when the card is clicked, but not on Edytuj or Usuń', async () => {
+  it('navigates to the group page when the card is clicked, but not on Edytuj', async () => {
     mockApi({ 'GET /api/groups': [() => jsonResponse(200, [group, emptyGroup])] });
     renderPage();
     await screen.findByRole('heading', { level: 2, name: group.name });
@@ -234,9 +190,6 @@ describe('LecturerGroupsPage', () => {
     const cardLink = populated.getByRole('link', { name: group.name });
     expect(
       cardLink.contains(populated.getByRole('link', { name: `Edytuj grupę ${group.name}` })),
-    ).toBe(false);
-    expect(
-      cardLink.contains(populated.getByRole('button', { name: `Usuń grupę ${group.name}` })),
     ).toBe(false);
 
     fireEvent.click(populated.getByText('Wtorek 10:15'));
@@ -257,15 +210,6 @@ describe('LecturerGroupsPage', () => {
 
     fireEvent.click(screen.getByRole('link', { name: `Edytuj grupę ${group.name}` }));
     expect(screen.getByTestId('location').textContent).toBe(`/lecturer/groups/${group.id}/edit`);
-
-    cleanup();
-    mockApi({ 'GET /api/groups': [() => jsonResponse(200, [group, emptyGroup])] });
-    renderPage();
-    await screen.findByRole('heading', { level: 2, name: group.name });
-
-    fireEvent.click(screen.getByRole('button', { name: `Usuń grupę ${group.name}` }));
-    expect(screen.getByTestId('location').textContent).toBe('/lecturer');
-    expect(screen.getByRole('dialog', { name: 'Usuń grupę' })).toBeTruthy();
   });
 
   it('shows the toast passed by the group form', async () => {

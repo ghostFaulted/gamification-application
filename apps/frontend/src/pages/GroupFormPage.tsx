@@ -11,6 +11,7 @@ import {
   updateGroup,
 } from '../api/groups';
 import { CourseForm } from '../components/CourseForm';
+import { DeleteGroupDialog } from '../components/DeleteGroupDialog';
 import { Alert, Button, ButtonLink, Combobox, Input } from '../components/ui';
 import { SpinnerIcon } from '../components/ui/icons';
 import { courseDetails, courseLabel, courseMatchesQuery } from '../courses';
@@ -85,6 +86,8 @@ export function GroupFormPage({ mode }: { mode: Mode }) {
   const [courseGroups, setCourseGroups] = useState<CourseGroupsState | null>(null);
   // Bumped by "Spróbuj ponownie" next to the course's group list.
   const [groupsAttempt, setGroupsAttempt] = useState(0);
+  // Edit mode only: the delete confirmation dialog is open (SCRUM-135).
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -422,7 +425,37 @@ export function GroupFormPage({ mode }: { mode: Mode }) {
             </Button>
           </div>
         </form>
+
+        {mode === 'edit' && group && (
+          <section className="group-form__danger" aria-labelledby="group-delete-title">
+            <h2 id="group-delete-title" className="group-form__danger-title">
+              Usuwanie grupy
+            </h2>
+            <p className="group-form__danger-text">
+              Usunięcie grupy „{group.name}” wypisze z niej studentów i usunie ich punkty. Tej
+              operacji nie można cofnąć.
+            </p>
+            <Button
+              variant="danger-secondary"
+              className="group-form__delete"
+              onClick={() => setDeleteOpen(true)}
+              disabled={isSubmitting}
+            >
+              Usuń grupę
+            </Button>
+          </section>
+        )}
       </div>
+
+      {deleteOpen && group && (
+        <DeleteGroupDialog
+          group={{ id: group.id, name: group.name, studentCount: group.studentCount }}
+          onCancel={() => setDeleteOpen(false)}
+          onDeleted={(name) => {
+            void navigate(GROUPS_LIST_PATH, { state: { toast: `Usunięto grupę „${name}”.` } });
+          }}
+        />
+      )}
 
       {courseFormOpen && (
         <CourseForm

@@ -361,51 +361,13 @@ describe('GroupDetailsPage', () => {
     expect(toast.closest('.ui-alert')?.getAttribute('role')).toBe('status');
   });
 
-  it('asks for confirmation before deleting and then returns to the list with a toast', async () => {
-    const fetchMock = mockApi({
-      ...okGroup(),
-      [`DELETE ${GROUP_URL}`]: [() => new Response(null, { status: 204 })],
-    });
+  it('does not offer deleting the group here; deletion is on the edit page', async () => {
+    mockApi(okGroup());
     renderPage();
     await screen.findByRole('heading', { level: 1, name: group.name });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Usuń grupę' }));
-    expect(await screen.findByRole('dialog', { name: 'Usuń grupę' })).toBeTruthy();
-    expect(
-      screen.getByText(
-        'Usunąć grupę „Programowanie obiektowe – gr. 2”? Studenci zostaną z niej wypisani (2 studentów).',
-      ),
-    ).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Anuluj' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(screen.getByRole('heading', { level: 1, name: group.name })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Usuń grupę' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Usuń' }));
-
-    expect((await screen.findByTestId('list-page')).textContent).toBe(
-      'Usunięto grupę „Programowanie obiektowe – gr. 2”.',
-    );
-    expect(
-      fetchMock.mock.calls.some(([url, init]) => url === GROUP_URL && init?.method === 'DELETE'),
-    ).toBe(true);
-  });
-
-  it('shows a Polish error in the dialog when deletion fails', async () => {
-    mockApi({
-      ...okGroup(),
-      [`DELETE ${GROUP_URL}`]: [() => jsonResponse(403, { statusCode: 403, message: 'Forbidden' })],
-    });
-    renderPage();
-    await screen.findByRole('heading', { level: 1, name: group.name });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Usuń grupę' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Usuń' }));
-
-    expect((await screen.findByRole('alert')).textContent).toBe('Nie masz dostępu do tej grupy.');
-    expect(screen.getByRole('dialog', { name: 'Usuń grupę' })).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1, name: group.name })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Usuń grupę' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Usuń grupę' })).toBeNull();
   });
 
   it('shows 0 when pointsTotal is missing and formats a fractional total with a comma', async () => {
