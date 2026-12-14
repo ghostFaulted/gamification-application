@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ActivityTemplateDto, GroupActivityDto } from '@gamification/shared';
 import {
   activitiesLoadErrorMessage,
@@ -50,6 +50,12 @@ export function GroupActivitiesPanel({
   // Incremented on every local change to the list (create, edit, delete), so a list response
   // requested before that change cannot overwrite the newer local state when it arrives.
   const listVersion = useRef(0);
+  // Latest list state, so a save callback kept by the form from an earlier render (the form
+  // calls it after its request finishes) still sees the current status of the list.
+  const stateRef = useRef(state);
+  useLayoutEffect(() => {
+    stateRef.current = state;
+  }, [state]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -113,12 +119,14 @@ export function GroupActivitiesPanel({
   function handleSaved(activity: GroupActivityDto, mode: 'create' | 'edit') {
     setForm(null);
     listVersion.current += 1;
-    if (state.status === 'ready') {
+    if (stateRef.current.status === 'ready') {
       setState((current) => {
         if (current.status !== 'ready') return current;
         const activities =
           mode === 'create'
-            ? [...current.activities, activity]
+            ? current.activities.some((item) => item.id === activity.id)
+              ? current.activities
+              : [...current.activities, activity]
             : current.activities.map((item) => (item.id === activity.id ? activity : item));
         return { status: 'ready', activities };
       });

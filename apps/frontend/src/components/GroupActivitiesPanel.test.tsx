@@ -634,4 +634,132 @@ describe('GroupActivitiesPanel CodeRabbit review fixes (PR #59)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Usuń aktywność Kolokwium 1' }));
     expect(onDialogOpen).toHaveBeenCalledTimes(3);
   });
+
+  it('keeps an activity submitted during initial loading when the list became ready before the save finished and another activity was created', async () => {
+    let resolveInitial: ((value: Response) => void) | undefined;
+    let resolveA: ((value: Response) => void) | undefined;
+    let resolveReload: ((value: Response) => void) | undefined;
+    const activityA = { ...points, id: 'aA', name: 'Aktywność A' };
+    const activityB = { ...points, id: 'aB', name: 'Aktywność B' };
+    mockApi(
+      routes([], [template], {
+        ['POST ' + ACTIVITIES_URL]: [
+          () =>
+            new Promise<Response>((res) => {
+              resolveA = res;
+            }),
+          () => jsonResponse(201, activityB),
+        ],
+        ['GET ' + ACTIVITIES_URL]: [
+          () =>
+            new Promise<Response>((res) => {
+              resolveInitial = res;
+            }),
+          () =>
+            new Promise<Response>((res) => {
+              resolveReload = res;
+            }),
+        ],
+      }),
+    );
+    render(<GroupActivitiesPanel groupId={GROUP_ID} />);
+    expect(await screen.findByText('Ładowanie aktywności…')).toBeTruthy();
+
+    // POST A is sent while the initial list is still loading.
+    fireEvent.click(screen.getByRole('button', { name: 'Dodaj aktywność' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Nowa aktywność' });
+    await fillScratch(dialog, 'Aktywność A');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Dodaj aktywność' }));
+    await waitFor(() => expect(resolveA).toBeDefined());
+
+    // The initial GET returns an empty list, so the list is ready.
+    await act(async () => {
+      resolveInitial?.(jsonResponse(200, []));
+      await tick();
+    });
+    expect(screen.getByText('Brak aktywności w grupie')).toBeTruthy();
+
+    // POST A finishes after that.
+    await act(async () => {
+      resolveA?.(jsonResponse(201, activityA));
+      await tick();
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('Aktywność A')).toBeTruthy();
+
+    // Another activity B is created before any reload answers.
+    fireEvent.click(screen.getByRole('button', { name: 'Dodaj aktywność' }));
+    dialog = await screen.findByRole('dialog', { name: 'Nowa aktywność' });
+    await fillScratch(dialog, 'Aktywność B');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Dodaj aktywność' }));
+    expect(await screen.findByText('Aktywność B')).toBeTruthy();
+
+    await act(async () => {
+      resolveReload?.(jsonResponse(200, [activityA, activityB]));
+      await tick();
+    });
+    expect(screen.getByText('Aktywność A')).toBeTruthy();
+    expect(screen.getByText('Aktywność B')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Aktywności (2)' })).toBeTruthy();
+  });
+
+  it('keeps an activity submitted while the list showed an error when a retry loaded the list before the save finished and another activity was created', async () => {
+    let resolveA: ((value: Response) => void) | undefined;
+    let resolveReload: ((value: Response) => void) | undefined;
+    const activityA = { ...points, id: 'aA', name: 'Aktywność A' };
+    const activityB = { ...points, id: 'aB', name: 'Aktywność B' };
+    mockApi(
+      routes([], [template], {
+        ['POST ' + ACTIVITIES_URL]: [
+          () =>
+            new Promise<Response>((res) => {
+              resolveA = res;
+            }),
+          () => jsonResponse(201, activityB),
+        ],
+        ['GET ' + ACTIVITIES_URL]: [
+          () => jsonResponse(500, { statusCode: 500, message: 'Internal server error' }),
+          () => jsonResponse(200, []),
+          () =>
+            new Promise<Response>((res) => {
+              resolveReload = res;
+            }),
+        ],
+      }),
+    );
+    render(<GroupActivitiesPanel groupId={GROUP_ID} />);
+    expect(await screen.findByRole('button', { name: 'Spróbuj ponownie' })).toBeTruthy();
+
+    // POST A is sent while the list shows the load error.
+    fireEvent.click(screen.getByRole('button', { name: 'Dodaj aktywność' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Nowa aktywność' });
+    await fillScratch(dialog, 'Aktywność A');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Dodaj aktywność' }));
+    await waitFor(() => expect(resolveA).toBeDefined());
+
+    // The retry loads an empty list, so the list is ready.
+    fireEvent.click(screen.getByRole('button', { name: 'Spróbuj ponownie' }));
+    await screen.findByText('Brak aktywności w grupie');
+
+    await act(async () => {
+      resolveA?.(jsonResponse(201, activityA));
+      await tick();
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('Aktywność A')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dodaj aktywność' }));
+    dialog = await screen.findByRole('dialog', { name: 'Nowa aktywność' });
+    await fillScratch(dialog, 'Aktywność B');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Dodaj aktywność' }));
+    expect(await screen.findByText('Aktywność B')).toBeTruthy();
+
+    await act(async () => {
+      resolveReload?.(jsonResponse(200, [activityA, activityB]));
+      await tick();
+    });
+    expect(screen.getByText('Aktywność A')).toBeTruthy();
+    expect(screen.getByText('Aktywność B')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Aktywności (2)' })).toBeTruthy();
+  });
 });
