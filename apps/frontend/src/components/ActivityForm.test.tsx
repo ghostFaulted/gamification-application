@@ -51,6 +51,13 @@ function templateRadio(dialog: HTMLElement) {
   return within(dialog).getByRole('radio', { name: 'Z szablonu' }) as HTMLInputElement;
 }
 
+/** Text of the field error linked to the control through aria-describedby, or null. */
+function fieldError(control: HTMLElement): string | null {
+  const ids = control.getAttribute('aria-describedby')?.split(/\s+/) ?? [];
+  const errorId = ids.find((id) => id.endsWith('-error'));
+  return errorId ? (document.getElementById(errorId)?.textContent ?? null) : null;
+}
+
 function confirm(dialog: HTMLElement) {
   fireEvent.click(within(dialog).getByRole('button', { name: 'Dodaj aktywność' }));
 }
@@ -120,9 +127,12 @@ describe('ActivityForm templates', () => {
     fireEvent.click(within(dialog).getByRole('option', { name: 'Projekt (20 pkt)' }));
     confirm(dialog);
 
-    expect(
-      await within(dialog).findByText('Szablon nie istnieje lub został usunięty. Odśwież listę.'),
-    ).toBeTruthy();
+    const message = 'Szablon nie istnieje lub został usunięty. Odśwież listę.';
+    await within(dialog).findByText(message);
+    const combobox = within(dialog).getByRole('combobox', { name: 'Szablon' });
+    expect(combobox.getAttribute('aria-invalid')).toBe('true');
+    expect(fieldError(combobox)).toBe(message);
+    expect(within(dialog).queryByRole('alert')).toBeNull();
     expect(onSaved).not.toHaveBeenCalled();
   });
 });
@@ -239,18 +249,19 @@ describe('ActivityForm submit', () => {
     });
     fireEvent.change(within(dialog).getByLabelText('Liczba punktów'), { target: { value: '5' } });
     confirm(dialog);
-    expect(
-      await within(dialog).findByText(
-        'Liczba punktów może mieć maksymalnie 2 miejsca po przecinku.',
-      ),
-    ).toBeTruthy();
+    const message = 'Liczba punktów może mieć maksymalnie 2 miejsca po przecinku.';
+    await within(dialog).findByText(message);
+    const pointsInput = within(dialog).getByLabelText('Liczba punktów');
+    expect(pointsInput.getAttribute('aria-invalid')).toBe('true');
+    expect(fieldError(pointsInput)).toBe(message);
+    expect(within(dialog).queryByRole('alert')).toBeNull();
 
     confirm(dialog);
     expect((await within(dialog).findByRole('alert')).textContent).toBe(
       'Nie masz uprawnień do zarządzania aktywnościami w tej grupie.',
     );
-    expect(
-      within(dialog).queryByText('Liczba punktów może mieć maksymalnie 2 miejsca po przecinku.'),
-    ).toBeNull();
+    expect(within(dialog).queryByText(message)).toBeNull();
+    expect(pointsInput.getAttribute('aria-invalid')).toBe('false');
+    expect(fieldError(pointsInput)).toBeNull();
   });
 });
