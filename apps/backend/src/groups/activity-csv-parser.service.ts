@@ -68,28 +68,85 @@ export function normalizeHeader(header: string): string {
   return header.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
+interface DelimiterScore {
+  /** Header and data records parsed without error. */
+  parsed: boolean;
+  /** Header columns. */
+  columns: number;
+  /** Data records with exactly as many fields as the header. */
+  consistentRows: number;
+  dataRows: number;
+}
+
+function scoreDelimiter(text: string, delimiter: CsvDelimiter): DelimiterScore {
+  try {
+    const records = parse(text, {
+      bom: true,
+      delimiter,
+      trim: true,
+      skip_empty_lines: true,
+      record_delimiter: RECORD_DELIMITERS,
+      relax_column_count: true,
+    }) as string[][];
+    const [header, ...rows] = records;
+    const columns = header?.length ?? 0;
+    return {
+      parsed: true,
+      columns,
+      consistentRows: rows.filter((row) => row.length === columns).length,
+      dataRows: rows.length,
+    };
+  } catch (error) {
+    if (error instanceof CsvError) {
+      return { parsed: false, columns: 0, consistentRows: 0, dataRows: 0 };
+    }
+    throw error;
+  }
+}
+
+/** First non-empty record of the text, as raw characters (quotes kept). */
+function headerRecord(text: string): string {
+  const lines = text.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/);
+  return lines.find((line) => line.trim() !== '') ?? '';
+}
+
+function countOutsideQuotes(record: string, delimiter: CsvDelimiter): number {
+  let quoted = false;
+  let count = 0;
+  for (const ch of record) {
+    if (ch === '"') quoted = !quoted;
+    else if (!quoted && ch === delimiter) count += 1;
+  }
+  return count;
+}
+
 /**
- * Picks "," or ";" for a CSV with arbitrary headers: the delimiter that splits the header
- * record into more columns wins; a tie means ",".
+ * Picks "," or ";" for a CSV with arbitrary headers:
+ * 1. a delimiter the file cannot be parsed with loses;
+ * 2. then the delimiter whose data rows match the header's column count more often wins
+ *    (commas inside a semicolon-separated header, e.g. "Ocena (0,1,2)", split the header into
+ *    more columns but leave the data rows with fewer fields than that header);
+ * 3. then the delimiter that splits the header into more columns wins;
+ * 4. a tie means ",".
  */
 export function detectDelimiter(text: string): CsvDelimiter {
-  const count = (delimiter: CsvDelimiter): number => {
-    try {
-      const records = parse(text, {
-        bom: true,
-        delimiter,
-        trim: true,
-        skip_empty_lines: true,
-        record_delimiter: RECORD_DELIMITERS,
-        to: 1,
-      }) as string[][];
-      return records[0]?.length ?? 0;
-    } catch (error) {
-      if (error instanceof CsvError) return 0;
-      throw error;
-    }
-  };
-  return count(';') > count(',') ? ';' : ',';
+  const comma = scoreDelimiter(text, ',');
+  const semicolon = scoreDelimiter(text, ';');
+  if (comma.parsed !== semicolon.parsed) return comma.parsed ? ',' : ';';
+
+  // Only a delimiter that splits the header into several columns can be the real one.
+  if (comma.columns >= 2 && semicolon.columns < 2) return ',';
+  if (semicolon.columns >= 2 && comma.columns < 2) return ';';
+
+  if (comma.dataRows > 0 && semicolon.dataRows > 0) {
+    const ratio = (score: DelimiterScore) => score.consistentRows / score.dataRows;
+    if (ratio(semicolon) !== ratio(comma)) return ratio(semicolon) > ratio(comma) ? ';' : ',';
+  } else if (semicolon.columns >= 2 && comma.columns >= 2) {
+    // Header only: prefer the delimiter that occurs outside quoted fields.
+    const outside = (delimiter: CsvDelimiter) => countOutsideQuotes(headerRecord(text), delimiter);
+    if (outside(';') !== outside(',')) return outside(';') > outside(',') ? ';' : ',';
+  }
+  return semicolon.columns > comma.columns ? ';' : ',';
 }
 
 /**
@@ -176,6 +233,14 @@ export class ActivityCsvParserService {
     const errors: ActivityImportRowError[] = [];
     for (const { row, cells } of table.rows) {
       const rawStudent = cells[studentIndex] ?? '';
+      if (cells.length !== table.headers.length) {
+        errors.push({
+          row,
+          value: rawStudent,
+          reason: `Row has ${cells.length} fields, expected ${table.headers.length}`,
+        });
+        continue;
+      }
       const result = (cells[resultIndex] ?? '').trim();
       const login = this.toLogin(rawStudent, mapping.studentIdentifier);
       if (typeof login !== 'string') {

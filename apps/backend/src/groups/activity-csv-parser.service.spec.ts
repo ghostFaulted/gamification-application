@@ -129,3 +129,45 @@ describe('ActivityCsvParserService', () => {
     });
   });
 });
+
+describe('ActivityCsvParserService review fixes', () => {
+  let service: ActivityCsvParserService;
+
+  beforeEach(() => {
+    service = new ActivityCsvParserService();
+  });
+
+  it('detects ";" when a semicolon-separated header contains commas', () => {
+    expect(detectDelimiter('login;Ocena (0,1,2)\ns1;5\n')).toBe(';');
+    expect(detectDelimiter('login;"Ocena, pkt";uwagi\ns1;5;x\n')).toBe(';');
+    const table = service.readTable(csvFile('login;Ocena (0,1,2)\ns1;5\n'));
+    expect(table.headers).toEqual(['login', 'Ocena (0,1,2)']);
+  });
+
+  it('keeps ordinary comma and semicolon files and a malformed comma row', () => {
+    expect(detectDelimiter('login,wynik\ns1,5\n')).toBe(',');
+    expect(detectDelimiter('login,wynik,uwagi\ns1,5,x\n')).toBe(',');
+    expect(detectDelimiter('login;wynik\ns1;2,5\n')).toBe(';');
+    // A decimal comma written without quotes makes one row longer; the file is still comma-separated.
+    expect(detectDelimiter('login,wynik\ns1,2,5\ns2,4\n')).toBe(',');
+  });
+
+  it('detects the delimiter of a header-only file with commas inside a header', () => {
+    expect(detectDelimiter('login;"Ocena, pkt"\n')).toBe(';');
+    expect(detectDelimiter('login,"a;b"\n')).toBe(',');
+  });
+
+  it('reports rows with fewer or more fields than the header', () => {
+    const table = service.readTable(csvFile('login,wynik,uwagi\ns1,5\ns2,5,x,y\ns3,4,ok\n'));
+    const parsed = service.parseRows(table, {
+      studentColumn: 'login',
+      studentIdentifier: 'login',
+      resultColumn: 'wynik',
+    });
+    expect(parsed.rows).toEqual([{ row: 4, login: 's3', result: '4' }]);
+    expect(parsed.errors).toEqual([
+      { row: 2, value: 's1', reason: 'Row has 2 fields, expected 3' },
+      { row: 3, value: 's2', reason: 'Row has 4 fields, expected 3' },
+    ]);
+  });
+});

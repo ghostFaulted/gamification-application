@@ -1,6 +1,11 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { AuthUserPayload } from '../auth/token.service';
-import { ActivityNotFoundError, GroupsRepository, type GroupActivityRecord } from '../db';
+import {
+  ActivityNotFoundError,
+  ActivityRewardTypeChangedError,
+  GroupsRepository,
+  type GroupActivityRecord,
+} from '../db';
 import { CsvParserService, type UploadedCsvFile } from '../users/csv-parser.service';
 import { ActivityCsvParserService } from './activity-csv-parser.service';
 import { parseActivityImportMapping } from './activity-import.validation';
@@ -90,6 +95,7 @@ describe('GroupsService.importActivityResults (SCRUM-147)', () => {
       activityId: ACTIVITY_ID,
       entries: [{ login: 's1', points: 5 }],
       awardedBy: LECTURER.sub,
+      rewardType: 'points',
     });
     expect(report).toMatchObject({ activityId: ACTIVITY_ID, skipped: 1 });
   });
@@ -169,8 +175,47 @@ describe('GroupsService.importActivityResults (SCRUM-147)', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(repository.findGroupActivities).not.toHaveBeenCalled();
   });
-});
 
+  it('passes the reward type used for interpretation and maps a type change to 409', async () => {
+    repository.findGroupActivities.mockResolvedValue([
+      activity({ rewardType: 'badge', points: null, badgeName: 'Aktywny' }),
+    ]);
+    repository.importActivityAwards.mockRejectedValueOnce(new ActivityRewardTypeChangedError());
+    await expect(
+      service.importActivityResults(
+        LECTURER,
+        GROUP_ID,
+        ACTIVITY_ID,
+        file('login,wynik\ns1,tak\n'),
+        MAPPING,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(repository.importActivityAwards).toHaveBeenCalledWith(
+      expect.objectContaining({ rewardType: 'badge' }),
+    );
+  });
+
+  it('reports rows whose field count differs from the header instead of awarding them', async () => {
+    repository.importActivityAwards.mockResolvedValueOnce({
+      awardedLogins: [],
+      alreadyAwardedLogins: [],
+      notInGroupLogins: [],
+    });
+    const report = await service.importActivityResults(
+      LECTURER,
+      GROUP_ID,
+      ACTIVITY_ID,
+      file('login,wynik\ns1,2,5\ns2,4\n'),
+      MAPPING,
+    );
+    expect(repository.importActivityAwards).toHaveBeenCalledWith(
+      expect.objectContaining({ entries: [{ login: 's2', points: 4 }] }),
+    );
+    expect(report.errors).toEqual([
+      { row: 2, value: 's1', reason: 'Row has 3 fields, expected 2' },
+    ]);
+  });
+});
 describe('parseActivityImportMapping', () => {
   it('trims values and lowercases the identifier', () => {
     expect(
