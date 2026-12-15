@@ -546,6 +546,11 @@ class FakeGroupsRepository extends GroupsRepository {
     }
   }
 
+  async findActivityAwards(groupId: string, activityId: string): Promise<ActivityAwardRecord[]> {
+    this.requireActivity(groupId, activityId);
+    return [];
+  }
+
   async findActivityTemplates(createdBy?: string): Promise<ActivityTemplateRecord[]> {
     return [...this.templates.values()].filter(
       (template) => createdBy === undefined || template.createdBy === createdBy,
@@ -762,6 +767,11 @@ const ROUTES: RouteCase[] = [
     route: 'DELETE /api/groups/:id/activities/:activityId',
     send: (r) => r.delete(`/api/groups/${GROUP_ID}/activities/${ACTIVITY_ID}`),
     expected: { ...STAFF_ONLY, lecturer: 204, admin: 204 },
+  },
+  {
+    route: 'GET /api/groups/:id/activities/:activityId/awards',
+    send: (r) => r.get('/api/groups/' + GROUP_ID + '/activities/' + ACTIVITY_ID + '/awards'),
+    expected: { ...STAFF_ONLY, lecturer: 200, admin: 200 },
   },
   {
     route: 'POST /api/groups/:id/activities/:activityId/awards',

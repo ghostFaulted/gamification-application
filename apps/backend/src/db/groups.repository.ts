@@ -34,6 +34,7 @@ import {
   deleteActivityTemplate,
   deleteGroupActivity,
   findActivityTemplateById,
+  findActivityAwards,
   findActivityTemplates,
   findGroupActivities,
   importActivityAwards,
@@ -819,6 +820,7 @@ export abstract class GroupsRepository {
     void data;
     return Promise.reject(new Error('importActivityAwards is not implemented'));
   }
+  abstract findActivityAwards(groupId: string, activityId: string): Promise<ActivityAwardRecord[]>;
   abstract findActivityTemplates(createdBy?: string): Promise<ActivityTemplateRecord[]>;
   abstract findActivityTemplateById(id: string): Promise<ActivityTemplateRecord | null>;
   abstract createActivityTemplate(
@@ -1199,6 +1201,10 @@ export class DrizzleGroupsRepository extends GroupsRepository {
     data: ImportActivityAwardsData,
   ): Promise<ImportActivityAwardsResult> {
     return importActivityAwards(data);
+  }
+
+  async findActivityAwards(groupId: string, activityId: string): Promise<ActivityAwardRecord[]> {
+    return findActivityAwards(groupId, activityId);
   }
 
   async findActivityTemplates(createdBy?: string): Promise<ActivityTemplateRecord[]> {

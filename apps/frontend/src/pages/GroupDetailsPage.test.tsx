@@ -1412,3 +1412,68 @@ describe('GroupDetailsPage activities section (SCRUM-144)', () => {
     );
   });
 });
+
+describe('GroupDetailsPage activity awards (SCRUM-145, SCRUM-157)', () => {
+  const activitiesUrl = GROUP_URL + '/activities';
+  const awardsUrl = activitiesUrl + '/a1/awards';
+  const kolokwium = {
+    id: 'a1',
+    groupId: GROUP_ID,
+    name: 'Kolokwium',
+    description: null,
+    rewardType: 'points',
+    points: 10,
+    badgeName: null,
+    awardCount: 0,
+    createdAt: '2026-12-14T10:00:00.000Z',
+    updatedAt: '2026-12-14T10:00:00.000Z',
+  };
+
+  it('refreshes pointsTotal in the students table after awarding without reloading the page', async () => {
+    const fetchMock = mockApi({
+      ['GET ' + GROUP_URL]: [() => jsonResponse(200, group)],
+      ['GET ' + STUDENTS_URL]: [
+        () => jsonResponse(200, [student(1), student(2)]),
+        () =>
+          jsonResponse(200, [
+            { ...student(1), pointsTotal: 10 },
+            { ...student(2), pointsTotal: 2.5 },
+          ]),
+      ],
+      ['GET ' + activitiesUrl]: [() => jsonResponse(200, [kolokwium])],
+      ['GET ' + awardsUrl]: [() => jsonResponse(200, [])],
+      ['POST ' + awardsUrl]: [
+        () =>
+          jsonResponse(200, {
+            awardedLogins: [student(1).login, student(2).login],
+            updatedLogins: [],
+            alreadyAwardedLogins: [],
+            notInGroupLogins: [],
+          }),
+      ],
+    });
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Oceń aktywność Kolokwium' }));
+    const grading = await screen.findByRole('dialog', { name: 'Ocenianie: Kolokwium' });
+    fireEvent.click(await within(grading).findByRole('checkbox', { name: 'Zaznacz wszystkich' }));
+    fireEvent.change(within(grading).getByLabelText('Ocena (punkty)'), {
+      target: { value: '10' },
+    });
+    fireEvent.click(within(grading).getByRole('button', { name: 'Przyznaj' }));
+    await within(grading).findByText('Przyznano nagrodę: 2.');
+
+    await waitFor(() => {
+      const rows = screen
+        .getAllByRole('row')
+        .map((row) => row.textContent)
+        .filter((text) => text?.includes('s50000'));
+      expect(rows.some((text) => text?.includes('10'))).toBe(true);
+      expect(rows.some((text) => text?.includes('2,5'))).toBe(true);
+    });
+    const studentCalls = fetchMock.mock.calls.filter(
+      ([u, init]) => u === STUDENTS_URL && (init?.method ?? 'GET') === 'GET',
+    );
+    expect(studentCalls.length).toBeGreaterThanOrEqual(3);
+  });
+});

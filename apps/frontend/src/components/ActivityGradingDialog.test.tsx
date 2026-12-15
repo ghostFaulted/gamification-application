@@ -1,0 +1,364 @@
+// @vitest-environment jsdom
+import type { ActivityAwardDto, GroupActivityDto, GroupStudentDto } from '@gamification/shared';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ActivityGradingDialog } from './ActivityGradingDialog';
+import { jsonResponse, mockApi, type ApiHandler } from '../test/api';
+import { polyfillDialog } from '../test/dialog';
+
+const GROUP_ID = 'g1';
+const STUDENTS_URL = '/api/groups/g1/students';
+const AWARDS_URL = '/api/groups/g1/activities/a1/awards';
+
+const activity: GroupActivityDto = {
+  id: 'a1',
+  groupId: GROUP_ID,
+  name: 'Kolokwium',
+  description: null,
+  rewardType: 'points',
+  points: 10,
+  badgeName: null,
+  awardCount: 0,
+  createdAt: '2026-12-14T10:00:00.000Z',
+  updatedAt: '2026-12-14T10:00:00.000Z',
+};
+
+const badge: GroupActivityDto = {
+  ...activity,
+  rewardType: 'badge',
+  points: null,
+  badgeName: 'Pionier',
+};
+
+function student(n: number, login: string): GroupStudentDto {
+  return { id: 's' + n, login, assignedAt: '2026-11-18T10:00:00.000Z', pointsTotal: 0 };
+}
+
+const students = [student(1, 'anna'), student(2, 'bartek'), student(3, 'celina')];
+
+function award(n: number, login: string, overridePoints: number | null): ActivityAwardDto {
+  return {
+    id: 'aw' + n,
+    activityId: 'a1',
+    studentId: 's' + n,
+    studentLogin: login,
+    overridePoints,
+    effectivePoints: overridePoints ?? 10,
+    awardedBy: 'u1',
+    awardedByLogin: 'lecturer1',
+    createdAt: '2026-12-14T10:00:00.000Z',
+    updatedAt: '2026-12-14T10:00:00.000Z',
+  };
+}
+
+function routes(
+  awards: ApiHandler[],
+  extra: Record<string, ApiHandler[]> = {},
+  studentList: GroupStudentDto[] = students,
+): Record<string, ApiHandler[]> {
+  return {
+    ['GET ' + STUDENTS_URL]: [() => jsonResponse(200, studentList)],
+    ['GET ' + AWARDS_URL]: awards,
+    ...extra,
+  };
+}
+
+async function renderDialog(
+  r: Record<string, ApiHandler[]>,
+  act: GroupActivityDto = activity,
+  onAwardsChanged = vi.fn(),
+) {
+  const fetchMock = mockApi(r);
+  render(
+    <ActivityGradingDialog
+      groupId={GROUP_ID}
+      activity={act}
+      onClose={vi.fn()}
+      onAwardsChanged={onAwardsChanged}
+    />,
+  );
+  return { fetchMock, onAwardsChanged };
+}
+
+function calls(fetchMock: ReturnType<typeof mockApi>, method: string, url: string) {
+  return fetchMock.mock.calls.filter(
+    ([u, init]) => u === url && (init?.method ?? 'GET') === method,
+  );
+}
+
+function bodyOf(call: readonly unknown[]): unknown {
+  return JSON.parse(String((call[1] as RequestInit | undefined)?.body));
+}
+
+function dialog() {
+  return screen.getByRole('dialog', { name: 'Ocenianie: Kolokwium' });
+}
+
+async function loaded() {
+  await screen.findByRole('checkbox', { name: 'anna' });
+}
+
+function check(login: string) {
+  fireEvent.click(screen.getByRole('checkbox', { name: login }));
+}
+
+function submit() {
+  fireEvent.click(within(dialog()).getByRole('button', { name: 'Przyznaj' }));
+}
+
+beforeAll(() => {
+  polyfillDialog();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('ActivityGradingDialog grading (SCRUM-145)', () => {
+  it('shows the base reward, the prefilled score and which students already have an award', async () => {
+    await renderDialog(routes([() => jsonResponse(200, [award(2, 'bartek', 7)])]));
+    await loaded();
+    expect(dialog().textContent).toContain('Nagroda bazowa: 10 pkt');
+    expect((screen.getByLabelText('Ocena (punkty)') as HTMLInputElement).value).toBe('10');
+    expect(screen.getByRole('checkbox', { name: 'Nadpisz istniejące oceny' })).toBeTruthy();
+    const items = within(dialog())
+      .getAllByRole('listitem')
+      .map((li) => li.textContent);
+    expect(items[0]).toContain('Brak nagrody');
+    expect(items[1]).toContain('Nagroda: 7 pkt (nadpisana)');
+  });
+
+  it('sends overridePoints null when the score stays at the base value', async () => {
+    const { fetchMock, onAwardsChanged } = await renderDialog(
+      routes([() => jsonResponse(200, [])], {
+        ['POST ' + AWARDS_URL]: [
+          () =>
+            jsonResponse(200, {
+              awardedLogins: ['anna', 'celina'],
+              updatedLogins: [],
+              alreadyAwardedLogins: [],
+              notInGroupLogins: [],
+            }),
+        ],
+      }),
+    );
+    await loaded();
+    check('anna');
+    check('celina');
+    submit();
+    expect(await screen.findByText('Przyznano nagrodę: 2.')).toBeTruthy();
+    expect(bodyOf(calls(fetchMock, 'POST', AWARDS_URL)[0])).toEqual({
+      studentIds: ['s1', 's3'],
+      overridePoints: null,
+      overwriteExisting: false,
+    });
+    expect(onAwardsChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends the typed number with a comma decimal when it differs from the base value', async () => {
+    const { fetchMock } = await renderDialog(
+      routes([() => jsonResponse(200, [])], {
+        ['POST ' + AWARDS_URL]: [
+          () =>
+            jsonResponse(200, {
+              awardedLogins: ['anna'],
+              updatedLogins: [],
+              alreadyAwardedLogins: [],
+              notInGroupLogins: [],
+            }),
+        ],
+      }),
+    );
+    await loaded();
+    fireEvent.change(screen.getByLabelText('Ocena (punkty)'), { target: { value: '2,5' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Zaznacz wszystkich' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Nadpisz istniejące oceny' }));
+    submit();
+    await waitFor(() => expect(calls(fetchMock, 'POST', AWARDS_URL)).toHaveLength(1));
+    expect(bodyOf(calls(fetchMock, 'POST', AWARDS_URL)[0])).toEqual({
+      studentIds: ['s1', 's2', 's3'],
+      overridePoints: 2.5,
+      overwriteExisting: true,
+    });
+  });
+
+  it('always sends overridePoints null for a badge activity and has no points field', async () => {
+    const { fetchMock } = await renderDialog(
+      routes([() => jsonResponse(200, [])], {
+        ['POST ' + AWARDS_URL]: [
+          () =>
+            jsonResponse(200, {
+              awardedLogins: ['anna'],
+              updatedLogins: [],
+              alreadyAwardedLogins: [],
+              notInGroupLogins: [],
+            }),
+        ],
+      }),
+      badge,
+    );
+    await loaded();
+    expect(screen.queryByLabelText('Ocena (punkty)')).toBeNull();
+    expect(dialog().textContent).toContain('Odznaka: Pionier');
+    check('anna');
+    submit();
+    await waitFor(() => expect(calls(fetchMock, 'POST', AWARDS_URL)).toHaveLength(1));
+    expect(bodyOf(calls(fetchMock, 'POST', AWARDS_URL)[0])).toEqual({
+      studentIds: ['s1'],
+      overridePoints: null,
+      overwriteExisting: false,
+    });
+  });
+
+  it('reports students who already had the award or are not in the group', async () => {
+    await renderDialog(
+      routes([() => jsonResponse(200, [award(2, 'bartek', null)])], {
+        ['POST ' + AWARDS_URL]: [
+          () =>
+            jsonResponse(200, {
+              awardedLogins: ['anna'],
+              updatedLogins: [],
+              alreadyAwardedLogins: ['bartek'],
+              notInGroupLogins: ['celina'],
+            }),
+        ],
+      }),
+    );
+    await loaded();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Zaznacz wszystkich' }));
+    submit();
+    expect(await screen.findByText(/Już mieli nagrodę, bez zmian \(1\): bartek/)).toBeTruthy();
+    expect(screen.getByText('Nie należą już do grupy (1): celina.')).toBeTruthy();
+  });
+
+  it('requires at least one student and a valid score', async () => {
+    const { fetchMock } = await renderDialog(routes([() => jsonResponse(200, [])]));
+    await loaded();
+    submit();
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Zaznacz co najmniej jednego studenta.',
+    );
+    check('anna');
+    fireEvent.change(screen.getByLabelText('Ocena (punkty)'), { target: { value: '1,234' } });
+    submit();
+    expect(
+      await screen.findByText('Liczba punktów może mieć maksymalnie 2 miejsca po przecinku.'),
+    ).toBeTruthy();
+    expect(calls(fetchMock, 'POST', AWARDS_URL)).toHaveLength(0);
+  });
+
+  it('shows an error with retry when awards cannot be loaded', async () => {
+    await renderDialog(
+      routes([
+        () => jsonResponse(500, { statusCode: 500, message: 'Internal server error' }),
+        () => jsonResponse(200, []),
+      ]),
+    );
+    expect(
+      await screen.findByText('Nie udało się pobrać nagród aktywności. Spróbuj ponownie.'),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Spróbuj ponownie' }));
+    await loaded();
+  });
+});
+
+describe('ActivityGradingDialog single award (SCRUM-157)', () => {
+  it('edits overridePoints of one student', async () => {
+    const { fetchMock, onAwardsChanged } = await renderDialog(
+      routes(
+        [
+          () => jsonResponse(200, [award(2, 'bartek', null)]),
+          () => jsonResponse(200, [award(2, 'bartek', 7.5)]),
+        ],
+        {
+          ['PATCH ' + AWARDS_URL + '/s2']: [() => jsonResponse(200, award(2, 'bartek', 7.5))],
+        },
+      ),
+    );
+    await loaded();
+    fireEvent.change(screen.getByLabelText('Punkty studenta bartek'), {
+      target: { value: '7,5' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Zapisz ocenę studenta bartek' }));
+    expect(await screen.findByText('Zapisano ocenę studenta bartek: 7,5 pkt.')).toBeTruthy();
+    expect(bodyOf(calls(fetchMock, 'PATCH', AWARDS_URL + '/s2')[0])).toEqual({
+      overridePoints: 7.5,
+    });
+    await screen.findByText('Nagroda: 7,5 pkt (nadpisana)');
+    expect(onAwardsChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends null when the edited value equals the base points', async () => {
+    const { fetchMock } = await renderDialog(
+      routes([() => jsonResponse(200, [award(2, 'bartek', 7)])], {
+        ['PATCH ' + AWARDS_URL + '/s2']: [() => jsonResponse(200, award(2, 'bartek', null))],
+      }),
+    );
+    await loaded();
+    fireEvent.change(screen.getByLabelText('Punkty studenta bartek'), { target: { value: '10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Zapisz ocenę studenta bartek' }));
+    await waitFor(() => expect(calls(fetchMock, 'PATCH', AWARDS_URL + '/s2')).toHaveLength(1));
+    expect(bodyOf(calls(fetchMock, 'PATCH', AWARDS_URL + '/s2')[0])).toEqual({
+      overridePoints: null,
+    });
+  });
+
+  it('resets an overridden award to the base value', async () => {
+    const { fetchMock, onAwardsChanged } = await renderDialog(
+      routes(
+        [
+          () => jsonResponse(200, [award(2, 'bartek', 7)]),
+          () => jsonResponse(200, [award(2, 'bartek', null)]),
+        ],
+        {
+          ['PATCH ' + AWARDS_URL + '/s2']: [() => jsonResponse(200, award(2, 'bartek', null))],
+        },
+      ),
+    );
+    await loaded();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Przywróć wartość bazową dla studenta bartek' }),
+    );
+    expect(await screen.findByText('Przywrócono wartość bazową dla bartek: 10 pkt.')).toBeTruthy();
+    expect(bodyOf(calls(fetchMock, 'PATCH', AWARDS_URL + '/s2')[0])).toEqual({
+      overridePoints: null,
+    });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Przywróć wartość bazową dla studenta bartek' }),
+      ).toBeNull(),
+    );
+    expect(onAwardsChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('revokes an award after confirmation', async () => {
+    const { fetchMock, onAwardsChanged } = await renderDialog(
+      routes([() => jsonResponse(200, [award(1, 'anna', null)]), () => jsonResponse(200, [])], {
+        ['DELETE ' + AWARDS_URL + '/s1']: [() => new Response(null, { status: 204 })],
+      }),
+    );
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Cofnij nagrodę studenta anna' }));
+    expect(calls(fetchMock, 'DELETE', AWARDS_URL + '/s1')).toHaveLength(0);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Potwierdź cofnięcie nagrody studenta anna' }),
+    );
+    expect(await screen.findByText('Cofnięto nagrodę studenta anna.')).toBeTruthy();
+    expect(calls(fetchMock, 'DELETE', AWARDS_URL + '/s1')).toHaveLength(1);
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Cofnij nagrodę studenta anna' })).toBeNull(),
+    );
+    expect(onAwardsChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not offer point editing for a badge award, only revoking', async () => {
+    await renderDialog(
+      routes([() => jsonResponse(200, [{ ...award(1, 'anna', null), effectivePoints: null }])]),
+      badge,
+    );
+    await loaded();
+    expect(screen.queryByRole('button', { name: 'Zapisz ocenę studenta anna' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cofnij nagrodę studenta anna' })).toBeTruthy();
+  });
+});

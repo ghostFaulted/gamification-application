@@ -657,6 +657,21 @@ export class GroupsService {
     };
   }
 
+  /** Awards of one activity (SCRUM-145/157); 404 when the activity is not in the group. */
+  async listActivityAwards(
+    actor: AuthUserPayload,
+    groupId: string,
+    activityId: string,
+  ): Promise<ActivityAwardDto[]> {
+    await this.findOwnedOrAdminGroup(actor, groupId);
+    try {
+      const records = await this.repository.findActivityAwards(groupId, activityId);
+      return records.map(toActivityAwardDto);
+    } catch (error) {
+      rethrowActivityAwardError(error);
+    }
+  }
+
   async updateActivityAward(
     actor: AuthUserPayload,
     groupId: string,
