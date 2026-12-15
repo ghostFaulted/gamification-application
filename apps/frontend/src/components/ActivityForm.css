@@ -1,0 +1,70 @@
+.activity-form {
+  width: min(34rem, calc(100vw - 2 * var(--space-6)));
+  max-height: calc(100vh - 2 * var(--space-6));
+  overflow-y: auto;
+}
+
+.activity-form .ui-dialog__body {
+  color: var(--color-text);
+}
+
+.activity-form__fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.activity-form__source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.activity-form__source legend {
+  margin-bottom: var(--space-1);
+  padding: 0;
+}
+
+.activity-form__radio {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font: var(--font-body-s);
+  cursor: pointer;
+}
+
+.activity-form__radio:has(input:disabled) {
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+}
+
+.activity-form__hint {
+  flex-basis: 100%;
+  margin: 0;
+  font: var(--font-body-s);
+  color: var(--color-text-muted);
+}
+
+.activity-form__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-brand);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.activity-form__textarea {
+  resize: vertical;
+  min-height: 4.5rem;
+  font-family: inherit;
+}
+
+.activity-form__error {
+  margin-top: var(--space-4);
+}

@@ -10,8 +10,19 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AuthContext, type AuthContextValue } from '../auth/AuthContext';
 import { GroupDetailsPage } from './GroupDetailsPage';
-import { jsonResponse, mockApi, type ApiHandler } from '../test/api';
+import { jsonResponse, mockApi as mockApiBase, type ApiHandler } from '../test/api';
 import { polyfillDialog } from '../test/dialog';
+
+/**
+ * Like mockApi, but answers the "Aktywności" panel's GET /api/groups/:id/activities with an
+ * empty list unless the test provides its own handler.
+ */
+function mockApi(routes: Record<string, ApiHandler[]>): ReturnType<typeof mockApiBase> {
+  return mockApiBase({
+    [`GET ${GROUP_URL}/activities`]: [() => jsonResponse(200, [])],
+    ...routes,
+  });
+}
 
 const GROUP_ID = '6f1c2b8e-3d4a-4c5b-9e6f-7a8b9c0d1e2f';
 const GROUP_URL = `/api/groups/${GROUP_ID}`;
@@ -1258,5 +1269,146 @@ describe('GroupDetailsPage remove student', () => {
     expect(screen.getByText('s500003')).toBeTruthy();
     expect(screen.queryByText('s500001')).toBeNull();
     expect(screen.queryByText('Brak studentów w grupie')).toBeNull();
+  });
+});
+
+describe('GroupDetailsPage activities section (SCRUM-144)', () => {
+  const activity = {
+    id: 'a1',
+    groupId: GROUP_ID,
+    name: 'Kolokwium 1',
+    description: null,
+    rewardType: 'points',
+    points: 10,
+    badgeName: null,
+    awardCount: 0,
+    createdAt: '2026-12-14T10:00:00.000Z',
+    updatedAt: '2026-12-14T10:00:00.000Z',
+  };
+
+  it('shows the "Aktywności" panel next to the student list', async () => {
+    mockApi({
+      ...okGroup(),
+      ['GET ' + GROUP_URL + '/activities']: [() => jsonResponse(200, [activity])],
+    });
+    renderPage();
+    await screen.findByRole('heading', { level: 1, name: group.name });
+
+    const students = await screen.findByRole('region', { name: 'Lista studentów (2)' });
+    const activities = await screen.findByRole('region', { name: 'Aktywności (1)' });
+    expect(students.compareDocumentPosition(activities) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(within(activities).getByText('Kolokwium 1')).toBeTruthy();
+    expect(within(activities).getByRole('button', { name: 'Dodaj aktywność' })).toBeTruthy();
+  });
+
+  it('creates an activity from the group page', async () => {
+    const fetchMock = mockApi({
+      ...okGroup(),
+      ['POST ' + GROUP_URL + '/activities']: [
+        () => jsonResponse(201, { ...activity, id: 'a2', name: 'Kartkówka', points: 3 }),
+      ],
+    });
+    renderPage();
+    const activities = await screen.findByRole('region', { name: 'Aktywności (0)' });
+
+    fireEvent.click(within(activities).getByRole('button', { name: 'Dodaj aktywność' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nowa aktywność' });
+    fireEvent.change(within(dialog).getByLabelText('Nazwa aktywności'), {
+      target: { value: 'Kartkówka' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Liczba punktów'), { target: { value: '3' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Dodaj aktywność' }));
+
+    expect(await screen.findByRole('region', { name: 'Aktywności (1)' })).toBeTruthy();
+    expect(within(activities).getByText('Kartkówka')).toBeTruthy();
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) => url === GROUP_URL + '/activities' && init?.method === 'POST',
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    ['Dodaj aktywność', 'Nowa aktywność'],
+    ['Edytuj aktywność Kolokwium 1', 'Edycja aktywności'],
+    ['Usuń aktywność Kolokwium 1', 'Usuń aktywność'],
+  ])(
+    'does not open a pending history dialog over "%s" (%s) or after it is cancelled',
+    async (buttonName, dialogName) => {
+      let resolveHistory: ((value: Response) => void) | undefined;
+      const routes = okGroup();
+      routes['GET ' + GROUP_URL + '/activities'] = [() => jsonResponse(200, [activity])];
+      routes['GET ' + GROUP_URL + '/points'] = [
+        () =>
+          new Promise<Response>((res) => {
+            resolveHistory = res;
+          }),
+      ];
+      mockApi(routes);
+      renderPage();
+      await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+      await screen.findByRole('region', { name: 'Aktywności (1)' });
+
+      fireEvent.click(screen.getByRole('button', { name: historyButtonName('s500001') }));
+      await waitFor(() =>
+        expect(
+          screen
+            .getByRole('button', { name: historyButtonName('s500001') })
+            .getAttribute('aria-busy'),
+        ).toBe('true'),
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: buttonName }));
+      expect(await screen.findByRole('dialog', { name: dialogName })).toBeTruthy();
+
+      await act(async () => {
+        resolveHistory?.(
+          jsonResponse(200, [
+            {
+              studentId: 'id-1',
+              login: 's500001',
+              pointsTotal: 3,
+              transactions: [],
+            },
+          ]),
+        );
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+
+      expect(screen.getByRole('dialog', { name: dialogName })).toBeTruthy();
+      expect(screen.queryByRole('dialog', { name: 'Historia punktów' })).toBeNull();
+
+      fireEvent.click(
+        within(screen.getByRole('dialog', { name: dialogName })).getByRole('button', {
+          name: 'Anuluj',
+        }),
+      );
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(screen.queryByRole('dialog', { name: 'Historia punktów' })).toBeNull();
+      expect(
+        screen
+          .getByRole('button', { name: historyButtonName('s500001') })
+          .getAttribute('aria-busy'),
+      ).toBeNull();
+    },
+  );
+
+  it('shows the activities error without blocking the student list', async () => {
+    mockApi({
+      ...okGroup(),
+      ['GET ' + GROUP_URL + '/activities']: [
+        () => jsonResponse(500, { statusCode: 500, message: 'Internal server error' }),
+      ],
+    });
+    renderPage();
+    expect(await screen.findByRole('heading', { name: 'Lista studentów (2)' })).toBeTruthy();
+    const activities = screen.getByRole('region', { name: 'Aktywności' });
+    expect((await within(activities).findByRole('alert')).textContent).toBe(
+      'Nie udało się pobrać listy aktywności. Spróbuj ponownie.',
+    );
   });
 });

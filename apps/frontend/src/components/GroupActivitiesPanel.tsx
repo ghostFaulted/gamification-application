@@ -1,0 +1,325 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { ActivityTemplateDto, GroupActivityDto } from '@gamification/shared';
+import {
+  activitiesLoadErrorMessage,
+  activitySaveError,
+  activityTypeLocked,
+  fetchGroupActivities,
+  saveActivityAsTemplate,
+} from '../api/activities';
+import { activityRewardLabel } from '../activities/activityForm';
+import { Alert, Button } from './ui';
+import { SpinnerIcon } from './ui/icons';
+import { ActivityForm } from './ActivityForm';
+import { DeleteActivityDialog } from './DeleteActivityDialog';
+import './GroupActivitiesPanel.css';
+
+type LoadState =
+  | { status: 'loading' }
+  | { status: 'error'; message: string }
+  | { status: 'ready'; activities: GroupActivityDto[] };
+
+type FormState = { mode: 'create' } | { mode: 'edit'; activity: GroupActivityDto };
+
+type Toast = { message: string; type: 'success' | 'error' };
+
+/** How long a toast stays on screen. */
+const TOAST_MS = 6000;
+
+/**
+ * "Aktywności" panel on the group page (SCRUM-144): list of the group's activities, creating
+ * one from scratch or from a template, editing, saving as a template and deleting.
+ * Grading students for an activity (SCRUM-145) is not part of this panel yet.
+ */
+export function GroupActivitiesPanel({
+  groupId,
+  onDialogOpen,
+}: {
+  groupId: string;
+  /** Called when a create, edit or delete dialog is opened from this panel. */
+  onDialogOpen?: () => void;
+}) {
+  const [state, setState] = useState<LoadState>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+  const [form, setForm] = useState<FormState | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<GroupActivityDto | null>(null);
+  const [savingTemplateId, setSavingTemplateId] = useState<string | null>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const focusTitleAfterDelete = useRef(false);
+  // Incremented on every local change to the list (create, edit, delete), so a list response
+  // requested before that change cannot overwrite the newer local state when it arrives.
+  const listVersion = useRef(0);
+  // Latest list state, so a save callback kept by the form from an earlier render (the form
+  // calls it after its request finishes) still sees the current status of the list.
+  const stateRef = useRef(state);
+  useLayoutEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const version = listVersion.current;
+    fetchGroupActivities(groupId, controller.signal)
+      .then((activities) => {
+        if (version !== listVersion.current) return;
+        setState({ status: 'ready', activities });
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted || version !== listVersion.current) return;
+        setState({ status: 'error', message: activitiesLoadErrorMessage(error) });
+      });
+    return () => controller.abort();
+  }, [groupId, attempt]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
+    if (deleteTarget || !focusTitleAfterDelete.current) return;
+    focusTitleAfterDelete.current = false;
+    titleRef.current?.focus();
+  }, [deleteTarget]);
+
+  function retry() {
+    setState({ status: 'loading' });
+    setAttempt((n) => n + 1);
+  }
+
+  /**
+   * Reloads the list after a change; on failure keeps the current list and reports it.
+   * The response is ignored if the list changed locally after the request was sent.
+   */
+  async function reload() {
+    const version = listVersion.current;
+    try {
+      const activities = await fetchGroupActivities(groupId);
+      if (version !== listVersion.current) return;
+      setState({ status: 'ready', activities });
+    } catch {
+      if (version !== listVersion.current) return;
+      setToast({ type: 'error', message: 'Nie udało się odświeżyć listy aktywności.' });
+      // Without a list on screen (loading or error) the user needs the retry button.
+      setState((current) =>
+        current.status === 'ready'
+          ? current
+          : { status: 'error', message: activitiesLoadErrorMessage(undefined) },
+      );
+    }
+  }
+
+  function openDialog(open: () => void) {
+    onDialogOpen?.();
+    open();
+  }
+
+  function handleSaved(activity: GroupActivityDto, mode: 'create' | 'edit') {
+    setForm(null);
+    listVersion.current += 1;
+    if (stateRef.current.status === 'ready') {
+      setState((current) => {
+        if (current.status !== 'ready') return current;
+        const activities =
+          mode === 'create'
+            ? current.activities.some((item) => item.id === activity.id)
+              ? current.activities
+              : [...current.activities, activity]
+            : current.activities.map((item) => (item.id === activity.id ? activity : item));
+        return { status: 'ready', activities };
+      });
+    } else {
+      // Saved while the list was still loading or showed an error: the new activity cannot be
+      // added to a list that is not there, so load the fresh list from the server.
+      void reload();
+    }
+    setToast({
+      type: 'success',
+      message:
+        mode === 'create'
+          ? 'Dodano aktywność „' + activity.name + '”.'
+          : 'Zapisano zmiany w aktywności „' + activity.name + '”.',
+    });
+  }
+
+  async function saveAsTemplate(activity: GroupActivityDto) {
+    setSavingTemplateId(activity.id);
+    setToast(null);
+    try {
+      const template: ActivityTemplateDto = await saveActivityAsTemplate(activity);
+      setToast({
+        type: 'success',
+        message: 'Zapisano aktywność „' + activity.name + '” jako szablon „' + template.name + '”.',
+      });
+    } catch (error) {
+      setToast({
+        type: 'error',
+        message:
+          'Nie udało się zapisać aktywności jako szablonu. ' + activitySaveError(error).message,
+      });
+    } finally {
+      setSavingTemplateId(null);
+    }
+  }
+
+  function handleDeleted(activity: { id: string; name: string }) {
+    setDeleteTarget(null);
+    listVersion.current += 1;
+    setState((current) =>
+      current.status === 'ready'
+        ? {
+            status: 'ready',
+            activities: current.activities.filter((item) => item.id !== activity.id),
+          }
+        : current,
+    );
+    focusTitleAfterDelete.current = true;
+    setToast({ type: 'success', message: 'Usunięto aktywność „' + activity.name + '”.' });
+    void reload();
+  }
+
+  const count = state.status === 'ready' ? state.activities.length : null;
+
+  return (
+    <section className="group-view__panel activities" aria-labelledby="group-activities-title">
+      {toast && (
+        <Alert type={toast.type} className="group-view__toast">
+          {toast.message}
+        </Alert>
+      )}
+      <div className="activities__header">
+        <h2
+          id="group-activities-title"
+          ref={titleRef}
+          tabIndex={-1}
+          className="group-view__panel-title"
+        >
+          Aktywności{count === null ? '' : ' (' + count + ')'}
+        </h2>
+        <Button
+          variant="secondary"
+          className="activities__add"
+          onClick={() => openDialog(() => setForm({ mode: 'create' }))}
+        >
+          Dodaj aktywność
+        </Button>
+      </div>
+
+      {state.status === 'loading' && (
+        <p className="group-view__loading activities__loading" role="status">
+          <SpinnerIcon className="group-view__spinner" />
+          Ładowanie aktywności…
+        </p>
+      )}
+
+      {state.status === 'error' && (
+        <div className="activities__error">
+          <Alert type="error">{state.message}</Alert>
+          <Button variant="secondary" onClick={retry}>
+            Spróbuj ponownie
+          </Button>
+        </div>
+      )}
+
+      {state.status === 'ready' && state.activities.length === 0 && (
+        <div className="group-view__empty">
+          <p className="group-view__empty-title">Brak aktywności w grupie</p>
+          <p className="group-view__empty-text">
+            Dodaj pierwszą aktywność przyciskiem „Dodaj aktywność” – od zera albo z zapisanego
+            szablonu.
+          </p>
+        </div>
+      )}
+
+      {state.status === 'ready' && state.activities.length > 0 && (
+        <div className="activities__wrap">
+          <table className="activities__table">
+            <thead>
+              <tr>
+                <th scope="col">Nazwa</th>
+                <th scope="col">Nagroda</th>
+                <th scope="col" className="activities__count">
+                  Przyznane nagrody
+                </th>
+                <th scope="col" className="activities__actions">
+                  Akcje
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {state.activities.map((activity) => (
+                <tr key={activity.id}>
+                  <td className="activities__name">
+                    <span className="activities__name-text">{activity.name}</span>
+                    {activity.description && (
+                      <span className="activities__description">{activity.description}</span>
+                    )}
+                  </td>
+                  <td className="activities__reward">
+                    {activityRewardLabel(activity)}
+                    {activityTypeLocked(activity) && (
+                      <span
+                        className="activities__locked"
+                        title="Typu nagrody nie można zmienić, bo aktywność ma przyznane nagrody."
+                      >
+                        typ zablokowany
+                      </span>
+                    )}
+                  </td>
+                  <td className="activities__count">{activity.awardCount}</td>
+                  <td className="activities__actions">
+                    <div className="activities__row-actions">
+                      <Button
+                        variant="secondary"
+                        aria-label={'Edytuj aktywność ' + activity.name}
+                        onClick={() => openDialog(() => setForm({ mode: 'edit', activity }))}
+                      >
+                        Edytuj
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        aria-label={'Zapisz aktywność ' + activity.name + ' jako szablon'}
+                        loading={savingTemplateId === activity.id}
+                        disabled={savingTemplateId !== null}
+                        onClick={() => void saveAsTemplate(activity)}
+                      >
+                        Zapisz jako szablon
+                      </Button>
+                      <Button
+                        variant="danger-secondary"
+                        aria-label={'Usuń aktywność ' + activity.name}
+                        onClick={() => openDialog(() => setDeleteTarget(activity))}
+                      >
+                        Usuń
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {form && (
+        <ActivityForm
+          groupId={groupId}
+          activity={form.mode === 'edit' ? form.activity : null}
+          onCancel={() => setForm(null)}
+          onSaved={handleSaved}
+        />
+      )}
+
+      {deleteTarget && (
+        <DeleteActivityDialog
+          groupId={groupId}
+          activity={deleteTarget}
+          onCancel={() => setDeleteTarget(null)}
+          onDeleted={handleDeleted}
+        />
+      )}
+    </section>
+  );
+}
