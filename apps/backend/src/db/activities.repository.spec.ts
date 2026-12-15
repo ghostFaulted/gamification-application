@@ -15,6 +15,7 @@ import {
   findGroupActivities,
   importActivityAwards,
   resolveActivityRewardUpdate,
+  updateActivityAward,
   updateGroupActivity,
   type BulkAwardActivityData,
 } from './activities.repository';
@@ -306,14 +307,30 @@ describe('activity awards repository', () => {
     activity?: { rewardType: 'points' | 'badge' };
     users?: Array<{ id: string; login: string }>;
     memberIds?: string[];
-    /** Rows returned by INSERT ... RETURNING. */
+    /** Rows returned by INSERT ... RETURNING or DELETE ... RETURNING. */
     returned?: Array<{ studentId: string; isNew?: boolean }>;
+    /** Rows returned by UPDATE ... RETURNING. */
+    updatedRows?: Array<{ id: string }>;
+    /** Row returned by findActivityAward SELECT ... LIMIT 1. */
+    awardRow?: {
+      id: string;
+      activityId: string;
+      studentId: string;
+      studentLogin: string;
+      overridePoints: number | null;
+      activityPoints: number | null;
+      awardedBy: string | null;
+      awardedByLogin: string | null;
+      createdAt: Date;
+      updatedAt: Date;
+    };
   }
 
   function fakeDatabase(options: FakeOptions) {
     const calls = {
       locks: [] as Array<{ table: unknown; mode: string }>,
       values: [] as unknown[],
+      updates: [] as unknown[],
       onConflictDoNothing: [] as unknown[],
       onConflictDoUpdate: [] as unknown[],
     };
@@ -323,21 +340,29 @@ describe('activity awards repository', () => {
       if (table === groupStudents) {
         return (options.memberIds ?? []).map((studentId) => ({ studentId }));
       }
+      if (table === activityAwards) {
+        return options.awardRow ? [options.awardRow] : [];
+      }
       throw new Error('Unexpected table');
     };
     const tx = {
       select: () => ({
-        from: (table: unknown) => ({
-          where: () => {
-            const rows = rowsFor(table);
-            return Object.assign(Promise.resolve(rows), {
-              for: async (mode: string) => {
-                calls.locks.push({ table, mode });
-                return rows;
-              },
-            });
-          },
-        }),
+        from: (table: unknown) => {
+          const rows = rowsFor(table);
+          const terminal = Object.assign(Promise.resolve(rows), {
+            for: async (mode: string) => {
+              calls.locks.push({ table, mode });
+              return rows;
+            },
+            limit: async () => rows,
+          });
+          const builder = {
+            innerJoin: () => builder,
+            leftJoin: () => builder,
+            where: () => terminal,
+          };
+          return builder;
+        },
       }),
       insert: (table: unknown) => {
         expect(table).toBe(activityAwards);
@@ -354,6 +379,17 @@ describe('activity awards repository', () => {
                 calls.onConflictDoUpdate.push(config);
                 return { returning };
               },
+            };
+          },
+        };
+      },
+      update: (table: unknown) => {
+        expect(table).toBe(activityAwards);
+        return {
+          set: (patch: unknown) => {
+            calls.updates.push(patch);
+            return {
+              where: () => ({ returning: async () => options.updatedRows ?? [] }),
             };
           },
         };
@@ -480,6 +516,98 @@ describe('activity awards repository', () => {
     await expect(deleteActivityAward(GROUP_ID, ACTIVITY_ID, S1, database)).rejects.toThrow(
       ActivityAwardNotFoundError,
     );
+  });
+
+  it('updates overridePoints under FOR SHARE lock and computes effectivePoints', async () => {
+    const now = new Date('2026-12-14T10:00:00.000Z');
+    const { database, calls } = fakeDatabase({
+      activity: { rewardType: 'points' },
+      updatedRows: [{ id: 'award-1' }],
+      awardRow: {
+        id: 'award-1',
+        activityId: ACTIVITY_ID,
+        studentId: S1,
+        studentLogin: 's1',
+        overridePoints: 0,
+        activityPoints: 5,
+        awardedBy: USER_ID,
+        awardedByLogin: 'lecturer1',
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
+
+    await expect(
+      updateActivityAward(
+        {
+          groupId: GROUP_ID,
+          activityId: ACTIVITY_ID,
+          studentId: S1,
+          overridePoints: 0,
+          awardedBy: USER_ID,
+        },
+        database,
+      ),
+    ).resolves.toEqual({
+      id: 'award-1',
+      activityId: ACTIVITY_ID,
+      studentId: S1,
+      studentLogin: 's1',
+      overridePoints: 0,
+      effectivePoints: 0,
+      awardedBy: USER_ID,
+      awardedByLogin: 'lecturer1',
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    expect(calls.locks).toEqual([{ table: groupActivities, mode: 'share' }]);
+    expect(calls.updates).toEqual([
+      { overridePoints: 0, awardedBy: USER_ID, updatedAt: expect.any(Date) },
+    ]);
+  });
+
+  it('rejects updateActivityAward when activity is missing, badge has override, or award is missing', async () => {
+    await expect(
+      updateActivityAward(
+        {
+          groupId: GROUP_ID,
+          activityId: ACTIVITY_ID,
+          studentId: S1,
+          overridePoints: 2,
+          awardedBy: USER_ID,
+        },
+        fakeDatabase({}).database,
+      ),
+    ).rejects.toThrow(ActivityNotFoundError);
+
+    const badge = fakeDatabase({ activity: { rewardType: 'badge' } });
+    await expect(
+      updateActivityAward(
+        {
+          groupId: GROUP_ID,
+          activityId: ACTIVITY_ID,
+          studentId: S1,
+          overridePoints: 2,
+          awardedBy: USER_ID,
+        },
+        badge.database,
+      ),
+    ).rejects.toThrow(BadgeActivityOverridePointsError);
+    expect(badge.calls.updates).toEqual([]);
+
+    await expect(
+      updateActivityAward(
+        {
+          groupId: GROUP_ID,
+          activityId: ACTIVITY_ID,
+          studentId: S1,
+          overridePoints: 2,
+          awardedBy: USER_ID,
+        },
+        fakeDatabase({ activity: { rewardType: 'points' }, updatedRows: [] }).database,
+      ),
+    ).rejects.toThrow(ActivityAwardNotFoundError);
   });
 });
 
