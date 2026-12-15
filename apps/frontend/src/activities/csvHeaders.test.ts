@@ -133,3 +133,46 @@ describe('csv-parse quote rules and empty records (CodeRabbit review of SCRUM-14
     });
   });
 });
+
+describe('whitespace other than spaces and tabs (CodeRabbit review of SCRUM-148, form feed)', () => {
+  it('accepts form feed and vertical tab after a closing quote, like the backend', () => {
+    for (const ws of ['\f', '\v']) {
+      expect(readCsvHeaders(`login,wynik\n"s1"${ws},5\n`)).toMatchObject({
+        ok: true,
+        preview: { delimiter: ',', headers: ['login', 'wynik'], dataRows: 1 },
+      });
+      expect(readCsvHeaders(`login;wynik\n"s1"${ws};5\ns2;4\n`)).toMatchObject({
+        ok: true,
+        preview: { delimiter: ';', headers: ['login', 'wynik'], dataRows: 2 },
+      });
+    }
+  });
+
+  it('skips whitespace before a quoted field, including a quoted header', () => {
+    for (const ws of ['\f', '\v', '\u00a0', '\u3000']) {
+      expect(readCsvHeaders(`login,wynik\n${ws}"s1",5\n`)).toMatchObject({
+        ok: true,
+        preview: { headers: ['login', 'wynik'], dataRows: 1 },
+      });
+      expect(readCsvHeaders(`${ws}"login",wynik\ns1,5\n`)).toMatchObject({
+        ok: true,
+        preview: { headers: ['login', 'wynik'], dataRows: 1 },
+      });
+    }
+  });
+
+  it('skips lines made only of form feed or other whitespace', () => {
+    for (const ws of ['\f', '\v', '\u00a0', '\u2028']) {
+      expect(readCsvHeaders(`login,wynik\n${ws}\ns1,5\n`)).toMatchObject({
+        ok: true,
+        preview: { headers: ['login', 'wynik'], dataRows: 1 },
+      });
+    }
+  });
+
+  it('still rejects multi-byte whitespace after a closing quote, like the backend', () => {
+    for (const ws of ['\u00a0', '\u3000']) {
+      expect(readCsvHeaders(`login,wynik\n"s1"${ws},5\n`).ok).toBe(false);
+    }
+  });
+});

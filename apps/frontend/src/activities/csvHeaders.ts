@@ -26,16 +26,25 @@ interface Record {
 }
 
 const RECORD_DELIMITERS = ['\r', '\n'];
-/** csv-parse trims spaces and tabs by default. */
-const isTrimable = (ch: string) => ch === ' ' || ch === '\t';
+/**
+ * Whitespace trimmed by csv-parse: the ECMAScript WhiteSpace + LineTerminator set, the same
+ * as String.prototype.trim(). Line breaks never reach these checks; they end a record.
+ */
+const isTrimable = (ch: string) => ch.trim() === '';
+/**
+ * After a closing quote the backend accepts only space, tab, form feed and vertical tab
+ * (multi-byte whitespace such as NBSP is rejected there), so the same set is used here.
+ */
+const isTrimableAfterQuote = (ch: string) =>
+  ch === ' ' || ch === '\t' || ch === '\f' || ch === '\v';
 
 /**
  * Splits CSV text into records the way the backend parser does (csv-parse 7.0.3 with
  * trim, skip_empty_lines and relax_column_count, without relax_quotes):
  * - quoted fields may contain the delimiter, quotes ("") and line breaks; CRLF, LF and CR end a record;
  * - a quote inside an unquoted field, or a character other than spaces/tabs after a closing
- *   quote, makes the text invalid for this delimiter;
- * - records that are physically empty lines (or only spaces/tabs) are skipped, while
+ *   quote (other than space, tab, form feed or vertical tab), makes the text invalid for this delimiter;
+ * - records that are physically empty lines (or only whitespace) are skipped, while
  *   delimiter-only records such as ";;" and quoted empty fields such as `""` are kept.
  * Returns null when the text is invalid for the delimiter.
  */
@@ -94,13 +103,13 @@ function splitRecords(text: string, delimiter: CsvDelimiter): Record[] | null {
       continue;
     }
     if (wasQuoting) {
-      // After a closing quote only spaces/tabs may follow before the delimiter or line end.
-      if (!isTrimable(ch)) return null; // CSV_INVALID_CLOSING_QUOTE
+      // After a closing quote only space/tab/form feed/vertical tab may follow.
+      if (!isTrimableAfterQuote(ch)) return null; // CSV_INVALID_CLOSING_QUOTE
       i += 1;
       continue;
     }
     if (isTrimable(ch) && field === '') {
-      i += 1; // leading spaces/tabs of an unquoted field (ltrim)
+      i += 1; // leading whitespace of an unquoted field (ltrim)
       continue;
     }
     field += ch;
