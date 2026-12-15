@@ -4,6 +4,7 @@ import {
   ActivityAwardNotFoundError,
   ActivityHasAwardsError,
   ActivityNotFoundError,
+  ActivityRewardTypeChangedError,
   BadgeActivityOverridePointsError,
   InvalidActivityRewardPatchError,
   UnknownStudentIdsError,
@@ -12,6 +13,7 @@ import {
   deleteGroupActivity,
   findActivityTemplates,
   findGroupActivities,
+  importActivityAwards,
   resolveActivityRewardUpdate,
   updateGroupActivity,
   type BulkAwardActivityData,
@@ -478,5 +480,138 @@ describe('activity awards repository', () => {
     await expect(deleteActivityAward(GROUP_ID, ACTIVITY_ID, S1, database)).rejects.toThrow(
       ActivityAwardNotFoundError,
     );
+  });
+});
+
+describe('importActivityAwards (SCRUM-147)', () => {
+  const S1 = '44444444-4444-4444-8444-444444444441';
+  const S2 = '44444444-4444-4444-8444-444444444442';
+
+  interface FakeOptions {
+    activity?: { rewardType: 'points' | 'badge'; points: number | null };
+    users?: Array<{ id: string; login: string; role: string }>;
+    memberIds?: string[];
+    inserted?: Array<{ studentId: string }>;
+  }
+
+  function fakeDatabase(options: FakeOptions) {
+    const calls = { userLookups: 0, memberLookups: 0, inserts: [] as unknown[][] };
+    const rowsFor = (table: unknown): unknown[] => {
+      if (table === groupActivities) return options.activity ? [options.activity] : [];
+      if (table === users) {
+        calls.userLookups += 1;
+        return options.users ?? [];
+      }
+      if (table === groupStudents) {
+        calls.memberLookups += 1;
+        return (options.memberIds ?? []).map((studentId) => ({ studentId }));
+      }
+      throw new Error('Unexpected table');
+    };
+    const tx = {
+      select: () => ({
+        from: (table: unknown) => ({
+          where: () => {
+            const rows = rowsFor(table);
+            return Object.assign(Promise.resolve(rows), { for: async () => rows });
+          },
+        }),
+      }),
+      insert: () => ({
+        values: (values: unknown[]) => {
+          calls.inserts.push(values);
+          return {
+            onConflictDoNothing: () => ({ returning: async () => options.inserted ?? [] }),
+          };
+        },
+      }),
+    };
+    const database = {
+      transaction: async <T>(cb: (t: typeof tx) => Promise<T>): Promise<T> => cb(tx),
+    } as unknown as AppDatabase;
+    return { database, calls };
+  }
+
+  const data = {
+    groupId: GROUP_ID,
+    activityId: ACTIVITY_ID,
+    awardedBy: USER_ID,
+    rewardType: 'points' as const,
+  };
+
+  it('rejects the import when the reward type changed after the results were interpreted', async () => {
+    const { database, calls } = fakeDatabase({ activity: { rewardType: 'points', points: 5 } });
+    await expect(
+      importActivityAwards(
+        { ...data, rewardType: 'badge', entries: [{ login: 's1', points: null }] },
+        database,
+      ),
+    ).rejects.toBeInstanceOf(ActivityRewardTypeChangedError);
+    expect(calls.inserts).toHaveLength(0);
+  });
+
+  it('stores base results as NULL and other results as overrides, reporting in file order', async () => {
+    const { database, calls } = fakeDatabase({
+      activity: { rewardType: 'points', points: 5 },
+      users: [
+        { id: S1, login: 's1', role: 'student' },
+        { id: S2, login: 's2', role: 'student' },
+      ],
+      memberIds: [S1, S2],
+      inserted: [{ studentId: S1 }, { studentId: S2 }],
+    });
+    await expect(
+      importActivityAwards(
+        {
+          ...data,
+          entries: [
+            { login: 's2', points: 3 },
+            { login: 's1', points: 5 },
+            { login: 'ghost', points: 1 },
+          ],
+        },
+        database,
+      ),
+    ).resolves.toEqual({
+      awardedLogins: ['s2', 's1'],
+      alreadyAwardedLogins: [],
+      notInGroupLogins: ['ghost'],
+    });
+    const overrides = new Map(
+      (calls.inserts[0] as Array<{ studentId: string; overridePoints: number | null }>).map((v) => [
+        v.studentId,
+        v.overridePoints,
+      ]),
+    );
+    expect(overrides.get(S1)).toBeNull();
+    expect(overrides.get(S2)).toBe(3);
+  });
+
+  it('splits lookups and inserts into batches of at most 5000 and keeps the global id order', async () => {
+    const count = 12000;
+    const ids = Array.from(
+      { length: count },
+      (_, i) => `44444444-4444-4444-8444-${String(count - i).padStart(12, '0')}`,
+    );
+    const { database, calls } = fakeDatabase({
+      activity: { rewardType: 'points', points: 5 },
+      users: ids.map((id, i) => ({ id, login: `s${i}`, role: 'student' })),
+      memberIds: ids,
+      inserted: ids.map((studentId) => ({ studentId })),
+    });
+    const report = await importActivityAwards(
+      { ...data, entries: ids.map((_, i) => ({ login: `s${i}`, points: 3 })) },
+      database,
+    );
+
+    expect(calls.userLookups).toBe(3);
+    expect(calls.memberLookups).toBe(3);
+    expect(calls.inserts.map((batch) => batch.length)).toEqual([5000, 5000, 2000]);
+    const insertedIds = calls.inserts.flatMap((batch) =>
+      (batch as Array<{ studentId: string }>).map((v) => v.studentId),
+    );
+    expect(insertedIds).toEqual([...ids].sort());
+    expect(report.awardedLogins).toHaveLength(count);
+    expect(report.awardedLogins.slice(0, 3)).toEqual(['s0', 's1', 's2']);
   });
 });

@@ -9,15 +9,21 @@ import {
   Post,
   Req,
   UnauthorizedException,
+  UploadedFile,
+  UseInterceptors,
   UnsupportedMediaTypeException,
   UseGuards,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import type {
   ActivityAwardDto,
+  ActivityImportReport,
   BulkActivityAwardReport,
   GroupActivityDto,
 } from '@gamification/shared';
 import { Auth } from '../auth/auth.decorator';
+import { MAX_CSV_SIZE_BYTES, type UploadedCsvFile } from '../users/csv-parser.service';
+import { parseActivityImportMapping } from './activity-import.validation';
 import type { AuthenticatedRequest } from '../auth/jwt-auth.guard';
 import type { AuthUserPayload } from '../auth/token.service';
 import {
@@ -127,6 +133,31 @@ export class ActivitiesController {
     const activityId = parseUuid(rawActivityId, 'activityId');
     const input = parseBulkActivityAwardBody(req.body);
     return this.groupsService.bulkAwardActivity(requireUser(req), groupId, activityId, input);
+  }
+
+  @Post(':activityId/import')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(GroupAccessGuard)
+  // Same file limit as the other CSV imports; the three mapping fields are text parts.
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: MAX_CSV_SIZE_BYTES, files: 1, fields: 3 } }),
+  )
+  importActivityResults(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') rawId: string,
+    @Param('activityId') rawActivityId: string,
+    @UploadedFile() file: UploadedCsvFile | undefined,
+  ): Promise<ActivityImportReport> {
+    const groupId = parseUuid(rawId, 'id');
+    const activityId = parseUuid(rawActivityId, 'activityId');
+    const mapping = parseActivityImportMapping(req.body);
+    return this.groupsService.importActivityResults(
+      requireUser(req),
+      groupId,
+      activityId,
+      file,
+      mapping,
+    );
   }
 
   @Patch(':activityId/awards/:studentId')
