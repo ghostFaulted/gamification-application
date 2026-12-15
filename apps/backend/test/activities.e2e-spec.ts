@@ -16,6 +16,7 @@ import {
   GroupsRepository,
   UnknownStudentIdsError,
   resolveActivityRewardUpdate,
+  type AwardPointsInsertResult,
   type ActivityAwardRecord,
   type ActivityTemplateRecord,
   type BulkAwardActivityData,
@@ -26,6 +27,12 @@ import {
   type CreateGroupActivityData,
   type CreateGroupData,
   type FindGroupsFilter,
+  type GroupPointTransactionRecord,
+  type GroupPointsSnapshot,
+  type GroupStudentRecord,
+  type InsertPointTransactionData,
+  type PointTransactionRecord,
+  type StudentPointsSnapshot,
   type GroupActivityRecord,
   type ImportActivityAwardsData,
   type ImportActivityAwardsResult,
@@ -115,6 +122,7 @@ class InMemoryActivitiesRepository extends GroupsRepository {
   readonly templates = new Map<string, ActivityTemplateRecord>();
   /** Student ids per group id. */
   readonly members = new Map<string, Set<string>>();
+  readonly pointTransactions: PointTransactionRecord[] = [];
 
   reset(): void {
     this.courses.clear();
@@ -123,6 +131,7 @@ class InMemoryActivitiesRepository extends GroupsRepository {
     this.awards.length = 0;
     this.templates.clear();
     this.members.clear();
+    this.pointTransactions.length = 0;
   }
 
   private findAward(activityId: string, studentId: string): StoredAward | undefined {
@@ -290,7 +299,7 @@ class InMemoryActivitiesRepository extends GroupsRepository {
       courseName: course.name,
       courseCode: course.code,
       lecturerLogin: lecturer.login,
-      studentCount: 0,
+      studentCount: this.members.get(raw.id)?.size ?? 0,
     };
   }
 
@@ -469,13 +478,125 @@ class InMemoryActivitiesRepository extends GroupsRepository {
     return this.templates.delete(id);
   }
 
+  private historyEntries(): Array<GroupPointTransactionRecord & { groupId: string }> {
+    const loginOf = (id: string | null) => (id ? (this.users.get(id)?.login ?? null) : null);
+    const manual = this.pointTransactions.map((row) => ({
+      id: row.id,
+      groupId: row.groupId,
+      studentId: row.studentId,
+      source: 'manual' as const,
+      amount: Number(row.amount),
+      comment: row.comment,
+      awardedBy: row.awardedBy,
+      awardedByLogin: loginOf(row.awardedBy),
+      createdAt: row.createdAt,
+      activityId: null,
+      activityName: null,
+      badgeName: null,
+    }));
+    const awards = this.awards.map((award) => {
+      const activity = this.activities.get(award.activityId)!;
+      const effective =
+        activity.rewardType === 'badge' ? 0 : (award.overridePoints ?? activity.points ?? 0);
+      return {
+        id: award.id,
+        groupId: activity.groupId,
+        studentId: award.studentId,
+        source: 'activity' as const,
+        amount: effective,
+        comment: null,
+        awardedBy: award.awardedBy ?? null,
+        awardedByLogin: loginOf(award.awardedBy ?? null),
+        createdAt: award.createdAt ?? new Date(),
+        activityId: activity.id,
+        activityName: activity.name,
+        badgeName: activity.badgeName,
+      };
+    });
+    return [...manual, ...awards].sort(
+      (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id),
+    );
+  }
+
+  private sumPoints(groupId: string, studentId: string): number {
+    return this.historyEntries()
+      .filter((row) => row.groupId === groupId && row.studentId === studentId)
+      .reduce((sum, row) => sum + row.amount, 0);
+  }
+
+  async findGroupStudents(groupId: string): Promise<GroupStudentRecord[]> {
+    const memberIds = [...(this.members.get(groupId) ?? new Set<string>())];
+    return memberIds
+      .map((studentId) => ({
+        id: studentId,
+        login: this.users.get(studentId)!.login,
+        assignedAt: new Date('2026-12-01T10:00:00.000Z'),
+        pointsTotal: this.sumPoints(groupId, studentId),
+      }))
+      .sort((a, b) => a.login.localeCompare(b.login));
+  }
+
+  async isStudentInGroup(groupId: string, studentId: string): Promise<boolean> {
+    return this.members.get(groupId)?.has(studentId) ?? false;
+  }
+
+  async removeStudentFromGroup(groupId: string, studentId: string): Promise<boolean> {
+    return this.members.get(groupId)?.delete(studentId) ?? false;
+  }
+
+  async insertPointTransaction(data: InsertPointTransactionData): Promise<AwardPointsInsertResult> {
+    const row: PointTransactionRecord = {
+      id: randomUUID(),
+      groupId: data.groupId,
+      studentId: data.studentId,
+      awardedBy: data.awardedBy,
+      amount: data.amount,
+      comment: data.comment,
+      createdAt: new Date(),
+    };
+    this.pointTransactions.push(row);
+    return { transaction: row, pointsTotal: this.sumPoints(data.groupId, data.studentId) };
+  }
+
+  async findGroupPointTransactions(groupId: string): Promise<GroupPointTransactionRecord[]> {
+    return this.historyEntries().filter((row) => row.groupId === groupId);
+  }
+
+  async findGroupPointsSnapshot(groupId: string): Promise<GroupPointsSnapshot> {
+    return {
+      students: await this.findGroupStudents(groupId),
+      transactions: await this.findGroupPointTransactions(groupId),
+    };
+  }
+
+  async findStudentPointsSnapshot(studentId: string): Promise<StudentPointsSnapshot> {
+    const enrolledGroups = [...this.groups.values()]
+      .filter((raw) => this.members.get(raw.id)?.has(studentId))
+      .map((raw) => {
+        const hydrated = this.hydrateGroup(raw);
+        return {
+          groupId: hydrated.id,
+          groupName: hydrated.name,
+          courseId: hydrated.courseId,
+          courseName: hydrated.courseName,
+          courseCode: hydrated.courseCode,
+          semester: hydrated.semester,
+          lecturerLogin: hydrated.lecturerLogin,
+          assignedAt: new Date('2026-12-01T10:00:00.000Z'),
+          pointsTotal: this.sumPoints(raw.id, studentId),
+        };
+      });
+    const enrolledIds = new Set(enrolledGroups.map((g) => g.groupId));
+    const transactions = this.historyEntries().filter(
+      (row) => row.studentId === studentId && enrolledIds.has(row.groupId),
+    );
+    return { groups: enrolledGroups, transactions };
+  }
+
   updateCourse(): never {
     throw new Error('Not used in these tests');
   }
   deleteCourse(): never {
-    throw new Error('Not used in these tests');
-  }
-  findStudentPointsSnapshot(): never {
     throw new Error('Not used in these tests');
   }
   updateGroup(): never {
@@ -484,25 +605,7 @@ class InMemoryActivitiesRepository extends GroupsRepository {
   deleteGroup(): never {
     throw new Error('Not used in these tests');
   }
-  findGroupStudents(): never {
-    throw new Error('Not used in these tests');
-  }
   findGroupCatalog(): never {
-    throw new Error('Not used in these tests');
-  }
-  isStudentInGroup(): never {
-    throw new Error('Not used in these tests');
-  }
-  removeStudentFromGroup(): never {
-    throw new Error('Not used in these tests');
-  }
-  insertPointTransaction(): never {
-    throw new Error('Not used in these tests');
-  }
-  findGroupPointTransactions(): never {
-    throw new Error('Not used in these tests');
-  }
-  findGroupPointsSnapshot(): never {
     throw new Error('Not used in these tests');
   }
   importStudents(): never {
@@ -1269,6 +1372,311 @@ describe('Activities and Activity Templates (e2e)', () => {
       await upload(groupId, '77777777-7777-4777-8777-777777777777', csv).expect(404);
       await upload(groupId, 'not-a-uuid', csv).expect(400);
       expect(repository.awards).toHaveLength(0);
+    });
+  });
+
+  describe('SCRUM-143: activity awards end-to-end with pointsTotal, COALESCE, history and edge cases', () => {
+    async function seedActivity(groupId: string, body: Record<string, unknown>): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post(`/api/groups/${groupId}/activities`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send(body)
+        .expect(201);
+      return res.body.id as string;
+    }
+
+    it('awards the same custom overridePoints (incl. 0) to multiple students and overwrites all selected', async () => {
+      const groupId = await seedGroup(LECTURER_1);
+      repository.members.set(groupId, new Set([STUDENT_1.id, STUDENT_2.id]));
+      const activityId = await seedActivity(groupId, {
+        name: 'Projekt',
+        rewardType: 'points',
+        points: 10,
+      });
+
+      // Bulk custom score 4.25 for two students + staff/outsider ignored in notInGroupLogins.
+      const bulkCustom = await request(app.getHttpServer())
+        .post(`/api/groups/${groupId}/activities/${activityId}/awards`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({
+          studentIds: [STUDENT_1.id, LECTURER_1.id, STUDENT_2.id, OUTSIDER.id],
+          overridePoints: 4.25,
+        })
+        .expect(200);
+      expect(bulkCustom.body).toEqual({
+        awardedLogins: ['student1', 'student2'],
+        updatedLogins: [],
+        alreadyAwardedLogins: [],
+        notInGroupLogins: ['lecturer1', 'outsider'],
+      });
+
+      const studentsAfterCustom = await request(app.getHttpServer())
+        .get(`/api/groups/${groupId}/students`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(200);
+      expect(studentsAfterCustom.body).toEqual([
+        expect.objectContaining({ id: STUDENT_1.id, pointsTotal: 4.25 }),
+        expect.objectContaining({ id: STUDENT_2.id, pointsTotal: 4.25 }),
+      ]);
+
+      // Overwrite both students with 0 points (must not fall back to base 10).
+      const bulkZero = await request(app.getHttpServer())
+        .post(`/api/groups/${groupId}/activities/${activityId}/awards`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({
+          studentIds: [STUDENT_1.id, STUDENT_2.id],
+          overridePoints: 0,
+          overwriteExisting: true,
+        })
+        .expect(200);
+      expect(bulkZero.body.updatedLogins).toEqual(['student1', 'student2']);
+
+      const s1Points = await request(app.getHttpServer())
+        .get('/api/student/points')
+        .set('Cookie', cookieFor(STUDENT_1))
+        .expect(200);
+      expect(s1Points.body[0].pointsTotal).toBe(0);
+      expect(s1Points.body[0].transactions).toEqual([
+        expect.objectContaining({ source: 'activity', amount: 0, activityId }),
+      ]);
+    });
+
+    it('recalculates pointsTotal retroactively via COALESCE, merges manual points and badges, and unlocks rewardType on delete', async () => {
+      const groupId = await seedGroup(LECTURER_1);
+      repository.members.set(groupId, new Set([STUDENT_1.id, STUDENT_2.id]));
+
+      const pointsActivityId = await seedActivity(groupId, {
+        name: 'Lab 1',
+        rewardType: 'points',
+        points: 5,
+      });
+      const badgeActivityId = await seedActivity(groupId, {
+        name: 'Obecność',
+        rewardType: 'badge',
+        badgeName: 'Pionier',
+      });
+
+      // Student 1 inherits base points (5); Student 2 gets custom override (3.5).
+      await request(app.getHttpServer())
+        .post(`/api/groups/${groupId}/activities/${pointsActivityId}/awards`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ studentIds: [STUDENT_1.id] })
+        .expect(200);
+      await request(app.getHttpServer())
+        .post(`/api/groups/${groupId}/activities/${pointsActivityId}/awards`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ studentIds: [STUDENT_2.id], overridePoints: 3.5 })
+        .expect(200);
+      await request(app.getHttpServer())
+        .post(`/api/groups/${groupId}/activities/${badgeActivityId}/awards`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ studentIds: [STUDENT_1.id] })
+        .expect(200);
+
+      // Manual points regression: response pointsTotal includes base activity points (5 + 2 = 7).
+      const manualRes = await request(app.getHttpServer())
+        .post(`/api/groups/${groupId}/students/${STUDENT_1.id}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ amount: 2, comment: 'Aktywność' })
+        .expect(201);
+      expect(manualRes.body.pointsTotal).toBe(7);
+
+      // Editing base points of Lab 1 (5 -> 8) retroactively updates Student 1 (7 -> 10),
+      // while keeping Student 2 at override 3.5.
+      await request(app.getHttpServer())
+        .patch(`/api/groups/${groupId}/activities/${pointsActivityId}`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ points: 8 })
+        .expect(200);
+
+      const groupPoints = await request(app.getHttpServer())
+        .get(`/api/groups/${groupId}/points`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(200);
+      expect(groupPoints.body).toEqual([
+        expect.objectContaining({
+          studentId: STUDENT_1.id,
+          pointsTotal: 10,
+          transactions: expect.arrayContaining([
+            expect.objectContaining({
+              source: 'activity',
+              activityId: pointsActivityId,
+              amount: 8,
+            }),
+            expect.objectContaining({
+              source: 'activity',
+              activityId: badgeActivityId,
+              amount: 0,
+              badgeName: 'Pionier',
+            }),
+            expect.objectContaining({
+              source: 'manual',
+              amount: 2,
+              comment: 'Aktywność',
+            }),
+          ]),
+        }),
+        expect.objectContaining({
+          studentId: STUDENT_2.id,
+          pointsTotal: 3.5,
+        }),
+      ]);
+
+      // Resetting Student 2 overridePoints to null makes them inherit the updated base (8).
+      const resetRes = await request(app.getHttpServer())
+        .patch(`/api/groups/${groupId}/activities/${pointsActivityId}/awards/${STUDENT_2.id}`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ overridePoints: null })
+        .expect(200);
+      expect(resetRes.body.effectivePoints).toBe(8);
+
+      const s2Points = await request(app.getHttpServer())
+        .get('/api/student/points')
+        .set('Cookie', cookieFor(STUDENT_2))
+        .expect(200);
+      expect(s2Points.body[0].pointsTotal).toBe(8);
+
+      // While awards exist, switching rewardType fails with 409.
+      await request(app.getHttpServer())
+        .patch(`/api/groups/${groupId}/activities/${pointsActivityId}`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ rewardType: 'badge', badgeName: 'Zmieniona' })
+        .expect(409);
+
+      // Revoking both awards decreases pointsTotal, removes history rows, and unlocks rewardType.
+      await request(app.getHttpServer())
+        .delete(`/api/groups/${groupId}/activities/${pointsActivityId}/awards/${STUDENT_1.id}`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(204);
+      await request(app.getHttpServer())
+        .delete(`/api/groups/${groupId}/activities/${pointsActivityId}/awards/${STUDENT_2.id}`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(204);
+
+      const afterRevoke = await request(app.getHttpServer())
+        .get(`/api/groups/${groupId}/students`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(200);
+      expect(afterRevoke.body).toEqual([
+        expect.objectContaining({ id: STUDENT_1.id, pointsTotal: 2 }),
+        expect.objectContaining({ id: STUDENT_2.id, pointsTotal: 0 }),
+      ]);
+
+      await request(app.getHttpServer())
+        .patch(`/api/groups/${groupId}/activities/${pointsActivityId}`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ rewardType: 'badge', badgeName: 'Zmieniona' })
+        .expect(200);
+    });
+
+    it('hides activity awards when a student is removed from the group', async () => {
+      const groupId = await seedGroup(LECTURER_1);
+      repository.members.set(groupId, new Set([STUDENT_1.id]));
+      const activityId = await seedActivity(groupId, {
+        name: 'Kolokwium',
+        rewardType: 'points',
+        points: 6,
+      });
+
+      await request(app.getHttpServer())
+        .post(`/api/groups/${groupId}/activities/${activityId}/awards`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ studentIds: [STUDENT_1.id] })
+        .expect(200);
+
+      await request(app.getHttpServer())
+        .delete(`/api/groups/${groupId}/students/${STUDENT_1.id}`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(204);
+
+      const studentView = await request(app.getHttpServer())
+        .get('/api/student/points')
+        .set('Cookie', cookieFor(STUDENT_1))
+        .expect(200);
+      expect(studentView.body).toEqual([]);
+    });
+
+    it('enforces validation, content-type, cross-group 404 and RBAC on PATCH/DELETE single award', async () => {
+      const groupId = await seedGroup(LECTURER_1, 'G1');
+      const otherGroupId = await seedGroup(LECTURER_1, 'G2');
+      repository.members.set(groupId, new Set([STUDENT_1.id]));
+      const activityId = await seedActivity(groupId, {
+        name: 'Lab',
+        rewardType: 'points',
+        points: 5,
+      });
+      await request(app.getHttpServer())
+        .post(`/api/groups/${groupId}/activities/${activityId}/awards`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ studentIds: [STUDENT_1.id] })
+        .expect(200);
+
+      const singlePath = `/api/groups/${groupId}/activities/${activityId}/awards/${STUDENT_1.id}`;
+
+      for (const badBody of [
+        {},
+        { overridePoints: -0.01 },
+        { overridePoints: 1.234 },
+        { overridePoints: 100_000_000 },
+        { overridePoints: '5' },
+      ]) {
+        await request(app.getHttpServer())
+          .patch(singlePath)
+          .set('Cookie', cookieFor(LECTURER_1))
+          .send(badBody)
+          .expect(400);
+      }
+
+      await request(app.getHttpServer())
+        .patch(singlePath)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .set('Content-Type', 'text/plain')
+        .send('{"overridePoints":1}')
+        .expect(415);
+
+      await request(app.getHttpServer())
+        .patch(`/api/groups/${groupId}/activities/${activityId}/awards/not-a-uuid`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ overridePoints: 1 })
+        .expect(400);
+
+      await request(app.getHttpServer())
+        .delete(`/api/groups/${groupId}/activities/${activityId}/awards/not-a-uuid`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(400);
+
+      // Cross-group 404.
+      await request(app.getHttpServer())
+        .patch(`/api/groups/${otherGroupId}/activities/${activityId}/awards/${STUDENT_1.id}`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ overridePoints: 1 })
+        .expect(404);
+      await request(app.getHttpServer())
+        .delete(`/api/groups/${otherGroupId}/activities/${activityId}/awards/${STUDENT_1.id}`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(404);
+
+      // RBAC: 401 anonymous, 403 student & foreign lecturer.
+      await request(app.getHttpServer()).patch(singlePath).send({ overridePoints: 1 }).expect(401);
+      await request(app.getHttpServer()).delete(singlePath).expect(401);
+      await request(app.getHttpServer())
+        .patch(singlePath)
+        .set('Cookie', cookieFor(STUDENT_1))
+        .send({ overridePoints: 1 })
+        .expect(403);
+      await request(app.getHttpServer())
+        .delete(singlePath)
+        .set('Cookie', cookieFor(STUDENT_1))
+        .expect(403);
+      await request(app.getHttpServer())
+        .patch(singlePath)
+        .set('Cookie', cookieFor(LECTURER_2))
+        .send({ overridePoints: 1 })
+        .expect(403);
+      await request(app.getHttpServer())
+        .delete(singlePath)
+        .set('Cookie', cookieFor(LECTURER_2))
+        .expect(403);
     });
   });
 });
