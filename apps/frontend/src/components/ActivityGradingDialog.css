@@ -1,0 +1,135 @@
+.ui-dialog.grading {
+  width: min(40rem, calc(100vw - 2rem));
+}
+
+.grading__reward {
+  margin: 0 0 var(--space-3);
+}
+
+.grading__loading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.grading__error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.grading__notice {
+  margin-bottom: var(--space-3);
+}
+
+.grading__notice-line {
+  display: block;
+}
+
+.grading__checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+.grading .grading__checkbox {
+  margin: var(--space-2) 0;
+}
+
+.grading__students {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.grading__select-all {
+  font-weight: 500;
+}
+
+.grading__list {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  max-height: 18rem;
+  overflow-y: auto;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-md, 6px);
+}
+
+.grading__student {
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--color-divider);
+}
+
+.grading__student:first-child {
+  border-top: 0;
+}
+
+.grading__student-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.grading__login {
+  font-weight: 500;
+  word-break: break-word;
+}
+
+.grading__status {
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.grading__award-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  padding-left: calc(1rem + var(--space-2));
+}
+
+.grading__award-actions .ui-button {
+  min-height: 0;
+  padding: var(--space-1) var(--space-3);
+}
+
+.grading__edit-label {
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.grading__edit-input {
+  width: 5.5rem;
+  padding: var(--space-1) var(--space-2);
+  font: inherit;
+  color: var(--color-text);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-md, 6px);
+}
+
+.grading__edit-input[aria-invalid='true'] {
+  border-color: var(--color-danger, #b42318);
+}
+
+.grading__confirm-text {
+  font-size: 13px;
+}
+
+.grading__field-error {
+  flex-basis: 100%;
+  margin: var(--space-1) 0 0;
+  color: var(--color-danger, #b42318);
+  font-size: 13px;
+}
+
+.grading__empty,
+.grading__hint {
+  color: var(--color-text-muted);
+}

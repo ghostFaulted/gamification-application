@@ -367,6 +367,14 @@ class InMemoryActivitiesRepository extends GroupsRepository {
     return this.activities.delete(activityId);
   }
 
+  async findActivityAwards(groupId: string, activityId: string): Promise<ActivityAwardRecord[]> {
+    this.requireActivity(groupId, activityId);
+    return this.awards
+      .filter((a) => a.activityId === activityId)
+      .map((a) => this.toAwardRecord(a))
+      .sort((a, b) => a.studentLogin.localeCompare(b.studentLogin));
+  }
+
   async findActivityTemplates(createdBy?: string): Promise<ActivityTemplateRecord[]> {
     return [...this.templates.values()]
       .filter((t) => createdBy === undefined || t.createdBy === createdBy)
@@ -851,7 +859,7 @@ describe('Activities and Activity Templates (e2e)', () => {
     });
   });
 
-  describe('activity awards (bulk POST, PATCH, DELETE)', () => {
+  describe('activity awards (bulk POST, GET, PATCH, DELETE)', () => {
     async function seedActivity(
       groupId: string,
       body: Record<string, unknown> = { name: 'Lab 1', rewardType: 'points', points: 5 },
@@ -1063,6 +1071,105 @@ describe('Activities and Activity Templates (e2e)', () => {
         .expect(403);
       await request(app.getHttpServer()).post(path).send(valid).expect(401);
       expect(repository.awards).toHaveLength(0);
+    });
+    it('lists awards of an activity with override and effective points (GET awards)', async () => {
+      const groupId = await seedGroup(LECTURER_1);
+      const otherGroupId = await seedGroup(LECTURER_1, 'Grupa 2');
+      repository.members.set(groupId, new Set([STUDENT_1.id, STUDENT_2.id]));
+      const activityId = await seedActivity(groupId);
+
+      const empty = await request(app.getHttpServer())
+        .get(awardsPath(groupId, activityId))
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(200);
+      expect(empty.body).toEqual([]);
+
+      await request(app.getHttpServer())
+        .post(awardsPath(groupId, activityId))
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ studentIds: [STUDENT_2.id] })
+        .expect(200);
+      await request(app.getHttpServer())
+        .post(awardsPath(groupId, activityId))
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ studentIds: [STUDENT_1.id], overridePoints: 3.5 })
+        .expect(200);
+
+      const list = await request(app.getHttpServer())
+        .get(awardsPath(groupId, activityId))
+        .set('Cookie', cookieFor(ADMIN_1))
+        .expect(200);
+      expect(
+        list.body.map(
+          (a: {
+            studentId: string;
+            studentLogin: string;
+            overridePoints: number | null;
+            effectivePoints: number | null;
+          }) => ({
+            studentId: a.studentId,
+            studentLogin: a.studentLogin,
+            overridePoints: a.overridePoints,
+            effectivePoints: a.effectivePoints,
+          }),
+        ),
+      ).toEqual([
+        {
+          studentId: STUDENT_1.id,
+          studentLogin: 'student1',
+          overridePoints: 3.5,
+          effectivePoints: 3.5,
+        },
+        {
+          studentId: STUDENT_2.id,
+          studentLogin: 'student2',
+          overridePoints: null,
+          effectivePoints: 5,
+        },
+      ]);
+
+      // Reset to base is visible as overridePoints null.
+      await request(app.getHttpServer())
+        .patch(`${awardsPath(groupId, activityId)}/${STUDENT_1.id}`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send({ overridePoints: null })
+        .expect(200);
+      const afterReset = await request(app.getHttpServer())
+        .get(awardsPath(groupId, activityId))
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(200);
+      expect(afterReset.body[0]).toEqual(
+        expect.objectContaining({
+          studentLogin: 'student1',
+          overridePoints: null,
+          effectivePoints: 5,
+        }),
+      );
+
+      // Activity of another group or missing -> 404.
+      await request(app.getHttpServer())
+        .get(awardsPath(otherGroupId, activityId))
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(404);
+      await request(app.getHttpServer())
+        .get(awardsPath(groupId, '99999999-9999-4999-8999-999999999999'))
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(404);
+      await request(app.getHttpServer())
+        .get(awardsPath(groupId, 'not-a-uuid'))
+        .set('Cookie', cookieFor(LECTURER_1))
+        .expect(400);
+
+      // Same access rules as the other award endpoints.
+      await request(app.getHttpServer())
+        .get(awardsPath(groupId, activityId))
+        .set('Cookie', cookieFor(LECTURER_2))
+        .expect(403);
+      await request(app.getHttpServer())
+        .get(awardsPath(groupId, activityId))
+        .set('Cookie', cookieFor(STUDENT_1))
+        .expect(403);
+      await request(app.getHttpServer()).get(awardsPath(groupId, activityId)).expect(401);
     });
   });
 });

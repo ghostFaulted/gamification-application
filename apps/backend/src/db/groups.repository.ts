@@ -34,6 +34,7 @@ import {
   deleteActivityTemplate,
   deleteGroupActivity,
   findActivityTemplateById,
+  findActivityAwards,
   findActivityTemplates,
   findGroupActivities,
   updateActivityAward,
@@ -808,6 +809,7 @@ export abstract class GroupsRepository {
     activityId: string,
     studentId: string,
   ): Promise<void>;
+  abstract findActivityAwards(groupId: string, activityId: string): Promise<ActivityAwardRecord[]>;
   abstract findActivityTemplates(createdBy?: string): Promise<ActivityTemplateRecord[]>;
   abstract findActivityTemplateById(id: string): Promise<ActivityTemplateRecord | null>;
   abstract createActivityTemplate(
@@ -1182,6 +1184,10 @@ export class DrizzleGroupsRepository extends GroupsRepository {
 
   async deleteActivityAward(groupId: string, activityId: string, studentId: string): Promise<void> {
     return deleteActivityAward(groupId, activityId, studentId);
+  }
+
+  async findActivityAwards(groupId: string, activityId: string): Promise<ActivityAwardRecord[]> {
+    return findActivityAwards(groupId, activityId);
   }
 
   async findActivityTemplates(createdBy?: string): Promise<ActivityTemplateRecord[]> {

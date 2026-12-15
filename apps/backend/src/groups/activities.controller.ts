@@ -112,6 +112,18 @@ export class ActivitiesController {
     return this.groupsService.deleteGroupActivity(requireUser(req), groupId, activityId);
   }
 
+  @Get(':activityId/awards')
+  @UseGuards(GroupAccessGuard)
+  listAwards(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') rawId: string,
+    @Param('activityId') rawActivityId: string,
+  ): Promise<ActivityAwardDto[]> {
+    const groupId = parseUuid(rawId, 'id');
+    const activityId = parseUuid(rawActivityId, 'activityId');
+    return this.groupsService.listActivityAwards(requireUser(req), groupId, activityId);
+  }
+
   @Post(':activityId/awards')
   @HttpCode(HttpStatus.OK)
   @UseGuards(GroupAccessGuard)
