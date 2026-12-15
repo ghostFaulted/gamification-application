@@ -37,6 +37,7 @@ import {
   findActivityAwards,
   findActivityTemplates,
   findGroupActivities,
+  importActivityAwards,
   updateActivityAward,
   updateActivityTemplate,
   updateGroupActivity,
@@ -47,6 +48,8 @@ import {
   type CreateActivityTemplateData,
   type CreateGroupActivityData,
   type GroupActivityRecord,
+  type ImportActivityAwardsData,
+  type ImportActivityAwardsResult,
   type UpdateActivityAwardData,
   type UpdateActivityTemplateData,
   type UpdateGroupActivityData,
@@ -809,6 +812,14 @@ export abstract class GroupsRepository {
     activityId: string,
     studentId: string,
   ): Promise<void>;
+  /**
+   * Awards imported CSV results (SCRUM-147). Not abstract: the in-memory repositories of
+   * unrelated e2e suites do not need it.
+   */
+  importActivityAwards(data: ImportActivityAwardsData): Promise<ImportActivityAwardsResult> {
+    void data;
+    return Promise.reject(new Error('importActivityAwards is not implemented'));
+  }
   abstract findActivityAwards(groupId: string, activityId: string): Promise<ActivityAwardRecord[]>;
   abstract findActivityTemplates(createdBy?: string): Promise<ActivityTemplateRecord[]>;
   abstract findActivityTemplateById(id: string): Promise<ActivityTemplateRecord | null>;
@@ -1184,6 +1195,12 @@ export class DrizzleGroupsRepository extends GroupsRepository {
 
   async deleteActivityAward(groupId: string, activityId: string, studentId: string): Promise<void> {
     return deleteActivityAward(groupId, activityId, studentId);
+  }
+
+  override async importActivityAwards(
+    data: ImportActivityAwardsData,
+  ): Promise<ImportActivityAwardsResult> {
+    return importActivityAwards(data);
   }
 
   async findActivityAwards(groupId: string, activityId: string): Promise<ActivityAwardRecord[]> {

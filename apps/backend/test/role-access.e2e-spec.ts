@@ -20,6 +20,8 @@ import {
   type ActivityTemplateRecord,
   type BulkAwardActivityData,
   type BulkAwardActivityResult,
+  type ImportActivityAwardsData,
+  type ImportActivityAwardsResult,
   type UpdateActivityAwardData,
   type BulkInsertStudentsResult,
   type CourseRecord,
@@ -484,6 +486,13 @@ class FakeGroupsRepository extends GroupsRepository {
     }
   }
 
+  override async importActivityAwards(
+    data: ImportActivityAwardsData,
+  ): Promise<ImportActivityAwardsResult> {
+    this.requireActivity(data.groupId, data.activityId);
+    return { awardedLogins: [], alreadyAwardedLogins: [], notInGroupLogins: [] };
+  }
+
   async bulkAwardActivity(data: BulkAwardActivityData): Promise<BulkAwardActivityResult> {
     this.requireActivity(data.groupId, data.activityId);
     const awarded = this.awards.get(data.activityId) ?? new Set<string>();
@@ -773,6 +782,17 @@ const ROUTES: RouteCase[] = [
     expected: { ...STAFF_ONLY, lecturer: 200, admin: 200 },
   },
   {
+    route: 'POST /api/groups/:id/activities/:activityId/import',
+    send: (r) =>
+      r
+        .post(`/api/groups/${GROUP_ID}/activities/${ACTIVITY_ID}/import`)
+        .field('studentColumn', 'login')
+        .field('studentIdentifier', 'login')
+        .field('resultColumn', 'wynik')
+        .attach('file', Buffer.from('login,wynik\nstudent1,5\n'), 'wyniki.csv'),
+    expected: { ...STAFF_ONLY, lecturer: 200, admin: 200 },
+  },
+  {
     route: 'PATCH /api/groups/:id/activities/:activityId/awards/:studentId',
     send: (r) =>
       r
@@ -827,6 +847,7 @@ const OWNED_GROUP_ROUTES = [
   'PATCH /api/groups/:id/activities/:activityId',
   'DELETE /api/groups/:id/activities/:activityId',
   'POST /api/groups/:id/activities/:activityId/awards',
+  'POST /api/groups/:id/activities/:activityId/import',
   'PATCH /api/groups/:id/activities/:activityId/awards/:studentId',
   'DELETE /api/groups/:id/activities/:activityId/awards/:studentId',
 ];

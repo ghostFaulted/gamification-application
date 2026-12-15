@@ -103,6 +103,13 @@ export class BadgeActivityOverridePointsError extends Error {
   }
 }
 
+export class ActivityRewardTypeChangedError extends Error {
+  constructor() {
+    super('Activity reward type changed during the import. Upload the file again');
+    this.name = 'ActivityRewardTypeChangedError';
+  }
+}
+
 export class UnknownStudentIdsError extends Error {
   constructor(readonly studentIds: string[]) {
     super(`Unknown student ids: ${studentIds.join(', ')}`);
@@ -659,4 +666,151 @@ export async function deleteActivityTemplate(
     .where(eq(activityTemplates.id, id))
     .returning({ id: activityTemplates.id });
   return rows.length > 0;
+}
+
+/** One student of an activity results import and the points written for them. */
+export interface ImportActivityAwardEntry {
+  login: string;
+  /** Points from the file for a 'points' activity; null for a badge. */
+  points: number | null;
+}
+
+export interface ImportActivityAwardsData {
+  groupId: string;
+  activityId: string;
+  /** Unique logins (lowercased) in file order. */
+  entries: ImportActivityAwardEntry[];
+  awardedBy: string;
+  /** Reward type the results were interpreted for; a different current type rejects the import. */
+  rewardType: ActivityRewardType;
+}
+
+export interface ImportActivityAwardsResult {
+  awardedLogins: string[];
+  alreadyAwardedLogins: string[];
+  /** Logins without an account, of a non-student account, or of a student not in the group. */
+  notInGroupLogins: string[];
+}
+
+/**
+ * Rows per statement in the import. The INSERT binds 4 parameters per row and the lookups one
+ * per login, so 5000 keeps every statement far below PostgreSQL's limit of 65535 parameters.
+ */
+const IMPORT_BATCH_SIZE = 5000;
+
+function batches<T>(items: readonly T[]): T[][] {
+  const result: T[][] = [];
+  for (let start = 0; start < items.length; start += IMPORT_BATCH_SIZE) {
+    result.push(items.slice(start, start + IMPORT_BATCH_SIZE));
+  }
+  return result;
+}
+
+/**
+ * Awards imported results (SCRUM-147) in one transaction. Existing awards are never changed
+ * (ON CONFLICT DO NOTHING). For a 'points' activity a result equal to the current base points
+ * is stored as override_points = NULL, any other result as that value.
+ */
+export async function importActivityAwards(
+  data: ImportActivityAwardsData,
+  database: AppDatabase = db,
+): Promise<ImportActivityAwardsResult> {
+  return database.transaction(async (tx) => {
+    const [activity] = await tx
+      .select({ rewardType: groupActivities.rewardType, points: groupActivities.points })
+      .from(groupActivities)
+      .where(
+        and(eq(groupActivities.id, data.activityId), eq(groupActivities.groupId, data.groupId)),
+      )
+      // FOR SHARE conflicts with the FOR UPDATE of a concurrent edit, so the base points
+      // compared below cannot change before the awards are written.
+      .for('share');
+    if (!activity) {
+      throw new ActivityNotFoundError();
+    }
+    // The results were interpreted for data.rewardType before this lock was taken; a concurrent
+    // edit may have switched the type (possible while the activity had no awards).
+    if (activity.rewardType !== data.rewardType) {
+      throw new ActivityRewardTypeChangedError();
+    }
+    const basePoints = activity.points !== null ? Number(activity.points) : null;
+
+    const logins = data.entries.map((entry) => entry.login);
+    const accounts: Array<{ id: string; login: string; role: string }> = [];
+    for (const batch of batches(logins)) {
+      accounts.push(
+        ...(await tx
+          .select({ id: users.id, login: users.login, role: users.role })
+          .from(users)
+          .where(inArray(sql`lower(${users.login})`, batch))),
+      );
+    }
+    const studentByLogin = new Map(
+      accounts.filter((row) => row.role === 'student').map((row) => [row.login.toLowerCase(), row]),
+    );
+
+    const studentIds = [...studentByLogin.values()].map((row) => row.id);
+    const memberRows: Array<{ studentId: string }> = [];
+    for (const batch of batches(studentIds)) {
+      memberRows.push(
+        ...(await tx
+          .select({ studentId: groupStudents.studentId })
+          .from(groupStudents)
+          .where(
+            and(eq(groupStudents.groupId, data.groupId), inArray(groupStudents.studentId, batch)),
+          )
+          .for('share')),
+      );
+    }
+    const memberIds = new Set(memberRows.map((row) => row.studentId));
+
+    const result: ImportActivityAwardsResult = {
+      awardedLogins: [],
+      alreadyAwardedLogins: [],
+      notInGroupLogins: [],
+    };
+    const candidates: Array<{ login: string; studentId: string; overridePoints: number | null }> =
+      [];
+    for (const entry of data.entries) {
+      const student = studentByLogin.get(entry.login);
+      if (!student || !memberIds.has(student.id)) {
+        result.notInGroupLogins.push(entry.login);
+        continue;
+      }
+      const overridePoints =
+        activity.rewardType === 'badge' || entry.points === null || entry.points === basePoints
+          ? null
+          : entry.points;
+      candidates.push({ login: entry.login, studentId: student.id, overridePoints });
+    }
+
+    const inserted = new Set<string>();
+    if (candidates.length > 0) {
+      // Sorted like bulkAwardActivity, so overlapping concurrent awards lock rows in one order.
+      const values = [...candidates]
+        .sort((a, b) => (a.studentId < b.studentId ? -1 : a.studentId > b.studentId ? 1 : 0))
+        .map((candidate) => ({
+          activityId: data.activityId,
+          studentId: candidate.studentId,
+          awardedBy: data.awardedBy,
+          overridePoints: candidate.overridePoints,
+        }));
+      // Batches follow the global student id order, so concurrent awards still lock in one order.
+      for (const batch of batches(values)) {
+        const rows = await tx
+          .insert(activityAwards)
+          .values(batch)
+          .onConflictDoNothing({ target: [activityAwards.activityId, activityAwards.studentId] })
+          .returning({ studentId: activityAwards.studentId });
+        for (const row of rows) inserted.add(row.studentId);
+      }
+    }
+
+    for (const candidate of candidates) {
+      (inserted.has(candidate.studentId) ? result.awardedLogins : result.alreadyAwardedLogins).push(
+        candidate.login,
+      );
+    }
+    return result;
+  });
 }
