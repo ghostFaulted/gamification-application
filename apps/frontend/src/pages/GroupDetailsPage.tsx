@@ -397,7 +397,11 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
             titleRef={studentsTitle}
           />
 
-          <GroupActivitiesPanel groupId={state.group.id} onDialogOpen={cancelHistory} />
+          <GroupActivitiesPanel
+            groupId={state.group.id}
+            onDialogOpen={cancelHistory}
+            onAwardsChanged={() => void refreshStudents()}
+          />
 
           {removeTarget && (
             <DeleteStudentDialog

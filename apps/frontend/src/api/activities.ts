@@ -1,6 +1,10 @@
 import type {
   ActivityImportMappingFields,
   ActivityImportReport,
+  ActivityAwardDto,
+  BulkActivityAwardReport,
+  BulkActivityAwardRequest,
+  UpdateActivityAwardRequest,
   ActivityTemplateDto,
   CreateActivityTemplateRequest,
   CreateGroupActivityFromTemplateRequest,
@@ -351,4 +355,89 @@ export function translateActivityImportReason(reason: string): string {
   if (duplicate)
     return `Student występuje w pliku ponownie (pierwszy raz w wierszu ${duplicate[1]})`;
   return reason;
+}
+
+function activityAwardsPath(groupId: string, activityId: string): string {
+  return groupActivitiesPath(groupId) + '/' + encodeURIComponent(activityId) + '/awards';
+}
+
+/**
+ * Awards of one activity (GET /api/groups/:id/activities/:activityId/awards), ordered by login;
+ * overridePoints is null when the award uses the activity's base points. 404 if the activity
+ * is missing or belongs to another group.
+ */
+export function fetchActivityAwards(
+  groupId: string,
+  activityId: string,
+  signal?: AbortSignal,
+): Promise<ActivityAwardDto[]> {
+  return apiFetch<ActivityAwardDto[]>(activityAwardsPath(groupId, activityId), { signal });
+}
+
+/**
+ * POST /api/groups/:id/activities/:activityId/awards: gives the same award to the listed
+ * students; returns which logins were awarded, overwritten, skipped or not in the group.
+ */
+export function awardActivity(
+  groupId: string,
+  activityId: string,
+  body: BulkActivityAwardRequest,
+): Promise<BulkActivityAwardReport> {
+  return apiFetch<BulkActivityAwardReport>(activityAwardsPath(groupId, activityId), {
+    method: 'POST',
+    body,
+  });
+}
+
+/**
+ * PATCH /api/groups/:id/activities/:activityId/awards/:studentId; overridePoints null resets
+ * the award to the base points. 404 if the student has no award, 409 for a badge activity.
+ */
+export function updateActivityAward(
+  groupId: string,
+  activityId: string,
+  studentId: string,
+  body: UpdateActivityAwardRequest,
+): Promise<ActivityAwardDto> {
+  return apiFetch<ActivityAwardDto>(
+    activityAwardsPath(groupId, activityId) + '/' + encodeURIComponent(studentId),
+    { method: 'PATCH', body },
+  );
+}
+
+/** DELETE /api/groups/:id/activities/:activityId/awards/:studentId; 204, 404 if no award. */
+export function deleteActivityAward(
+  groupId: string,
+  activityId: string,
+  studentId: string,
+): Promise<void> {
+  return apiFetch(activityAwardsPath(groupId, activityId) + '/' + encodeURIComponent(studentId), {
+    method: 'DELETE',
+  });
+}
+
+export type AwardOperation = 'load' | 'award' | 'update' | 'delete';
+
+/** Polish message for a failed awards request. */
+export function activityAwardErrorMessage(error: unknown, operation: AwardOperation): string {
+  if (error instanceof ApiError) {
+    if (error.status === 0 || error.status === 401) return error.message;
+    if (error.status === 403) return 'Nie masz uprawnień do oceniania w tej grupie.';
+    if (error.status === 404) {
+      return operation === 'load'
+        ? 'Aktywność nie istnieje lub została usunięta.'
+        : 'Nagroda lub aktywność nie istnieje. Odśwież okno i spróbuj ponownie.';
+    }
+    if (error.status === 409) return 'Dla odznaki nie można ustawić punktów.';
+    if (error.status === 400 && operation === 'award') {
+      return 'Nie udało się przyznać nagrody. Sprawdź wybranych studentów i liczbę punktów.';
+    }
+  }
+  const fallback = {
+    load: 'Nie udało się pobrać nagród aktywności. Spróbuj ponownie.',
+    award: 'Nie udało się przyznać nagrody. Spróbuj ponownie.',
+    update: 'Nie udało się zapisać oceny. Spróbuj ponownie.',
+    delete: 'Nie udało się cofnąć nagrody. Spróbuj ponownie.',
+  }[operation];
+  return userFacingApiError(error, fallback);
 }

@@ -522,6 +522,9 @@ class InMemoryGroupsRepository extends GroupsRepository {
   deleteActivityAward(): never {
     throw new Error('Not used in these tests');
   }
+  findActivityAwards(): never {
+    throw new Error('Not used in these tests');
+  }
   findActivityTemplates(): never {
     throw new Error('Not used in these tests');
   }

@@ -21,6 +21,11 @@ import {
   saveActivityAsTemplate,
   updateActivityTemplate,
   updateGroupActivity,
+  activityAwardErrorMessage,
+  awardActivity,
+  deleteActivityAward,
+  fetchActivityAwards,
+  updateActivityAward,
 } from './activities';
 import { ApiError } from './client';
 
@@ -397,6 +402,90 @@ describe('activity import review fixes', () => {
     );
     expect(activityImportErrorMessage(new ApiError(409, 'Activity reward type changed'))).toBe(
       'Typ nagrody aktywności zmienił się w trakcie importu. Wgraj plik ponownie.',
+    );
+  });
+});
+
+describe('activity awards API client (SCRUM-145, SCRUM-157)', () => {
+  const awardsUrl = '/api/groups/g1/activities/a1/awards';
+  const awardDto = {
+    id: 'aw1',
+    activityId: 'a1',
+    studentId: 's1',
+    studentLogin: 'anna',
+    overridePoints: null,
+    effectivePoints: 10,
+    awardedBy: 'u1',
+    awardedByLogin: 'lecturer1',
+    createdAt: '2026-12-14T10:00:00.000Z',
+    updatedAt: '2026-12-14T10:00:00.000Z',
+  };
+
+  it('loads awards of an activity', async () => {
+    const fetchMock = mockApi({ ['GET ' + awardsUrl]: [() => jsonResponse(200, [awardDto])] });
+    await expect(fetchActivityAwards('g1', 'a1')).resolves.toEqual([awardDto]);
+    expect(fetchMock.mock.calls[0][0]).toBe(awardsUrl);
+  });
+
+  it('posts a bulk award and returns the report', async () => {
+    const report = {
+      awardedLogins: ['anna'],
+      updatedLogins: [],
+      alreadyAwardedLogins: ['bartek'],
+      notInGroupLogins: [],
+    };
+    const fetchMock = mockApi({ ['POST ' + awardsUrl]: [() => jsonResponse(200, report)] });
+    await expect(
+      awardActivity('g1', 'a1', { studentIds: ['s1', 's2'], overridePoints: null }),
+    ).resolves.toEqual(report);
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(JSON.parse(String(init.body))).toEqual({
+      studentIds: ['s1', 's2'],
+      overridePoints: null,
+    });
+  });
+
+  it('patches overridePoints, including null to reset, and deletes an award', async () => {
+    const fetchMock = mockApi({
+      ['PATCH ' + awardsUrl + '/s1']: [() => jsonResponse(200, { ...awardDto, overridePoints: 7 })],
+      ['DELETE ' + awardsUrl + '/s1']: [() => new Response(null, { status: 204 })],
+    });
+    await expect(updateActivityAward('g1', 'a1', 's1', { overridePoints: 7 })).resolves.toEqual({
+      ...awardDto,
+      overridePoints: 7,
+    });
+    await expect(
+      updateActivityAward('g1', 'a1', 's1', { overridePoints: null }),
+    ).resolves.toBeTruthy();
+    expect(JSON.parse(String((fetchMock.mock.calls[1][1] as RequestInit).body))).toEqual({
+      overridePoints: null,
+    });
+    await expect(deleteActivityAward('g1', 'a1', 's1')).resolves.toBeUndefined();
+  });
+
+  it('encodes ids in award URLs', async () => {
+    const fetchMock = mockApi({
+      ['GET /api/groups/g%2F1/activities/a%201/awards']: [() => jsonResponse(200, [])],
+    });
+    await fetchActivityAwards('g/1', 'a 1');
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/groups/g%2F1/activities/a%201/awards');
+  });
+
+  it('maps award errors to Polish messages', () => {
+    expect(activityAwardErrorMessage(new ApiError(403, 'Forbidden'), 'award')).toBe(
+      'Nie masz uprawnień do oceniania w tej grupie.',
+    );
+    expect(activityAwardErrorMessage(new ApiError(404, 'Activity not found'), 'load')).toBe(
+      'Aktywność nie istnieje lub została usunięta.',
+    );
+    expect(activityAwardErrorMessage(new ApiError(404, 'Activity award not found'), 'delete')).toBe(
+      'Nagroda lub aktywność nie istnieje. Odśwież okno i spróbuj ponownie.',
+    );
+    expect(activityAwardErrorMessage(new ApiError(409, 'Badge'), 'update')).toBe(
+      'Dla odznaki nie można ustawić punktów.',
+    );
+    expect(activityAwardErrorMessage(new ApiError(500, 'Internal server error'), 'award')).toBe(
+      'Nie udało się przyznać nagrody. Spróbuj ponownie.',
     );
   });
 });

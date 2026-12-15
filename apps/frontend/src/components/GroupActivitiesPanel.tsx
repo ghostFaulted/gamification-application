@@ -15,6 +15,7 @@ import { activityRewardLabel } from '../activities/activityForm';
 import { Alert, Button } from './ui';
 import { SpinnerIcon } from './ui/icons';
 import { ActivityForm } from './ActivityForm';
+import { ActivityGradingDialog } from './ActivityGradingDialog';
 import { DeleteActivityDialog } from './DeleteActivityDialog';
 import { ImportActivityResultsDialog } from './ImportActivityResultsDialog';
 import './GroupActivitiesPanel.css';
@@ -34,20 +35,24 @@ const TOAST_MS = 6000;
 /**
  * "Aktywności" panel on the group page (SCRUM-144): list of the group's activities, creating
  * one from scratch or from a template, editing, saving as a template and deleting.
- * Grading students for an activity (SCRUM-145) is not part of this panel yet.
+ * "Oceń" opens the grading dialog of an activity (SCRUM-145, SCRUM-157).
  */
 export function GroupActivitiesPanel({
   groupId,
   onDialogOpen,
+  onAwardsChanged,
 }: {
   groupId: string;
-  /** Called when a create, edit or delete dialog is opened from this panel. */
+  /** Called when a create, edit, delete or grading dialog is opened from this panel. */
   onDialogOpen?: () => void;
+  /** Called after awards of an activity changed, so the page can refresh students' pointsTotal. */
+  onAwardsChanged?: () => void;
 }) {
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [form, setForm] = useState<FormState | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<GroupActivityDto | null>(null);
+  const [gradingTarget, setGradingTarget] = useState<GroupActivityDto | null>(null);
   const [savingTemplateId, setSavingTemplateId] = useState<string | null>(null);
   const [importTarget, setImportTarget] = useState<GroupActivityDto | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -168,6 +173,16 @@ export function GroupActivitiesPanel({
     } finally {
       setSavingTemplateId(null);
     }
+  }
+
+  /**
+   * Awards of an activity changed in the grading dialog: reload the list so "Przyznane nagrody"
+   * (awardCount) is current, and let the page reload the students' pointsTotal.
+   */
+  function handleAwardsChanged() {
+    listVersion.current += 1;
+    void reload();
+    onAwardsChanged?.();
   }
 
   function handleDeleted(activity: { id: string; name: string }) {
@@ -305,6 +320,13 @@ export function GroupActivitiesPanel({
                     <div className="activities__row-actions">
                       <Button
                         variant="secondary"
+                        aria-label={'Oceń aktywność ' + activity.name}
+                        onClick={() => openDialog(() => setGradingTarget(activity))}
+                      >
+                        Oceń
+                      </Button>
+                      <Button
+                        variant="secondary"
                         aria-label={'Edytuj aktywność ' + activity.name}
                         onClick={() => openDialog(() => setForm({ mode: 'edit', activity }))}
                       >
@@ -357,6 +379,15 @@ export function GroupActivitiesPanel({
           activity={importTarget}
           onCancel={closeImport}
           onImported={handleImported}
+        />
+      )}
+
+      {gradingTarget && (
+        <ActivityGradingDialog
+          groupId={groupId}
+          activity={gradingTarget}
+          onClose={() => setGradingTarget(null)}
+          onAwardsChanged={handleAwardsChanged}
         />
       )}
 

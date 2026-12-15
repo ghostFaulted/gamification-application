@@ -819,3 +819,47 @@ describe('GroupActivitiesPanel import of activity results (SCRUM-148)', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
+
+describe('GroupActivitiesPanel grading (SCRUM-145, SCRUM-157)', () => {
+  it('opens the grading dialog from "Oceń" and reloads the list so awardCount updates', async () => {
+    const fetchMock = await renderPanel(
+      routes([points], [template], {
+        ['GET ' + ACTIVITIES_URL]: [
+          () => jsonResponse(200, [points]),
+          () => jsonResponse(200, [{ ...points, awardCount: 2 }]),
+        ],
+        ['GET /api/groups/g1/students']: [
+          () =>
+            jsonResponse(200, [
+              { id: 's1', login: 'anna', assignedAt: '2026-11-18T10:00:00.000Z', pointsTotal: 0 },
+              { id: 's2', login: 'bartek', assignedAt: '2026-11-18T10:00:00.000Z', pointsTotal: 0 },
+            ]),
+        ],
+        ['GET /api/groups/g1/activities/a1/awards']: [() => jsonResponse(200, [])],
+        ['POST /api/groups/g1/activities/a1/awards']: [
+          () =>
+            jsonResponse(200, {
+              awardedLogins: ['anna', 'bartek'],
+              updatedLogins: [],
+              alreadyAwardedLogins: [],
+              notInGroupLogins: [],
+            }),
+        ],
+      }),
+    );
+    await screen.findByText('Kolokwium 1');
+    fireEvent.click(screen.getByRole('button', { name: 'Oceń aktywność Kolokwium 1' }));
+    const grading = await screen.findByRole('dialog', { name: 'Ocenianie: Kolokwium 1' });
+    fireEvent.click(await within(grading).findByRole('checkbox', { name: 'Zaznacz wszystkich' }));
+    fireEvent.click(within(grading).getByRole('button', { name: 'Przyznaj' }));
+    await within(grading).findByText('Przyznano nagrodę: 2.');
+    await waitFor(() =>
+      expect(within(screen.getAllByRole('row')[1]).getAllByRole('cell')[2].textContent).toBe('2'),
+    );
+    expect(calls(fetchMock, 'GET', ACTIVITIES_URL)).toHaveLength(2);
+    fireEvent.click(within(grading).getByRole('button', { name: 'Anuluj' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Ocenianie: Kolokwium 1' })).toBeNull(),
+    );
+  });
+});

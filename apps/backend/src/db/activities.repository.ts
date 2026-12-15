@@ -392,6 +392,51 @@ async function findActivityAward(
 }
 
 /**
+ * Awards of one activity of the group, ordered by student login. Throws ActivityNotFoundError
+ * when the activity does not exist or belongs to another group.
+ */
+export async function findActivityAwards(
+  groupId: string,
+  activityId: string,
+  database: AppDatabase = db,
+): Promise<ActivityAwardRecord[]> {
+  const [activity] = await database
+    .select({ id: groupActivities.id, points: groupActivities.points })
+    .from(groupActivities)
+    .where(and(eq(groupActivities.id, activityId), eq(groupActivities.groupId, groupId)))
+    .limit(1);
+  if (!activity) {
+    throw new ActivityNotFoundError();
+  }
+  const basePoints = activity.points !== null ? Number(activity.points) : null;
+
+  const students = alias(users, 'award_students');
+  const awardedByUsers = alias(users, 'awarded_by_users');
+  const rows = await database
+    .select({
+      id: activityAwards.id,
+      activityId: activityAwards.activityId,
+      studentId: activityAwards.studentId,
+      studentLogin: students.login,
+      overridePoints: activityAwards.overridePoints,
+      awardedBy: activityAwards.awardedBy,
+      awardedByLogin: awardedByUsers.login,
+      createdAt: activityAwards.createdAt,
+      updatedAt: activityAwards.updatedAt,
+    })
+    .from(activityAwards)
+    .innerJoin(students, eq(activityAwards.studentId, students.id))
+    .leftJoin(awardedByUsers, eq(activityAwards.awardedBy, awardedByUsers.id))
+    .where(eq(activityAwards.activityId, activityId))
+    .orderBy(asc(students.login), asc(activityAwards.id));
+
+  return rows.map((row) => {
+    const overridePoints = row.overridePoints !== null ? Number(row.overridePoints) : null;
+    return { ...row, overridePoints, effectivePoints: overridePoints ?? basePoints };
+  });
+}
+
+/**
  * Gives one award to many students. Existing awards are skipped, or overwritten
  * (override_points, awarded_by, updated_at) when overwriteExisting is set.
  */
