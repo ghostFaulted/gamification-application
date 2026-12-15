@@ -8,6 +8,7 @@ import {
 import type {
   AwardPointsResponse,
   ActivityAwardDto,
+  ActivityImportReport,
   ActivityTemplateDto,
   BulkActivityAwardReport,
   CourseDto,
@@ -42,6 +43,11 @@ import {
   type PointHistoryEntryRecord,
 } from '../db';
 import { CsvParserService, type UploadedCsvFile } from '../users/csv-parser.service';
+import {
+  ActivityCsvParserService,
+  type ActivityImportMapping,
+} from './activity-csv-parser.service';
+import { interpretActivityResults } from './activity-import-results';
 import type {
   ValidatedAwardPointsInput,
   ValidatedCreateCourseInput,
@@ -182,6 +188,7 @@ export class GroupsService {
   constructor(
     private readonly repository: GroupsRepository,
     private readonly csvParser: CsvParserService,
+    private readonly activityCsvParser: ActivityCsvParserService,
   ) {}
 
   async listCourses(): Promise<CourseDto[]> {
@@ -582,6 +589,67 @@ export class GroupsService {
     } catch (error) {
       rethrowActivityAwardError(error);
     }
+  }
+
+  /**
+   * Imports activity results from a CSV (SCRUM-147). Existing awards are never changed.
+   * Rows that get no award are reported: skipped (no result), invalid (bad student or result,
+   * duplicate student) and notInGroupLogins.
+   */
+  async importActivityResults(
+    actor: AuthUserPayload,
+    groupId: string,
+    activityId: string,
+    file: UploadedCsvFile | undefined,
+    mapping: ActivityImportMapping,
+  ): Promise<ActivityImportReport> {
+    // GroupAccessGuard already checked this before the upload was read; kept for other callers.
+    await this.findOwnedOrAdminGroup(actor, groupId);
+    // Throws 400 for a missing, non-CSV, empty or malformed file.
+    const table = this.activityCsvParser.readTable(file);
+    const activity = (await this.repository.findGroupActivities(groupId)).find(
+      (item) => item.id === activityId,
+    );
+    if (!activity) {
+      throw new NotFoundException('Activity not found');
+    }
+
+    // Throws 400 when a mapped column is not a header (or is ambiguous).
+    const parsed = this.activityCsvParser.parseRows(table, mapping);
+    const interpreted = interpretActivityResults(parsed.rows, activity.rewardType);
+
+    let stored;
+    try {
+      stored = await this.repository.importActivityAwards({
+        groupId,
+        activityId,
+        entries: interpreted.awards.map(({ login, points }) => ({ login, points })),
+        awardedBy: actor.sub,
+      });
+    } catch (error) {
+      rethrowActivityAwardError(error);
+    }
+
+    const errors = [
+      ...parsed.errors,
+      ...interpreted.errors.map((error) => ({
+        row: error.row,
+        value: error.login,
+        reason: error.reason,
+      })),
+    ].sort((a, b) => a.row - b.row);
+
+    return {
+      activityId,
+      awarded: stored.awardedLogins.length,
+      awardedLogins: stored.awardedLogins,
+      alreadyAwarded: stored.alreadyAwardedLogins.length,
+      alreadyAwardedLogins: stored.alreadyAwardedLogins,
+      notInGroupLogins: stored.notInGroupLogins,
+      skipped: interpreted.skipped,
+      invalid: errors.length,
+      errors,
+    };
   }
 
   async updateActivityAward(

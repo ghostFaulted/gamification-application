@@ -26,6 +26,8 @@ import {
   type CreateGroupData,
   type FindGroupsFilter,
   type GroupActivityRecord,
+  type ImportActivityAwardsData,
+  type ImportActivityAwardsResult,
   type GroupRecord,
   type UpdateActivityAwardData,
   type UpdateActivityTemplateData,
@@ -196,6 +198,47 @@ class InMemoryActivitiesRepository extends GroupsRepository {
       } else {
         result.alreadyAwardedLogins.push(login);
       }
+    }
+    return result;
+  }
+
+  override async importActivityAwards(
+    data: ImportActivityAwardsData,
+  ): Promise<ImportActivityAwardsResult> {
+    const activity = this.requireActivity(data.groupId, data.activityId);
+    const members = this.members.get(data.groupId) ?? new Set<string>();
+    const result: ImportActivityAwardsResult = {
+      awardedLogins: [],
+      alreadyAwardedLogins: [],
+      notInGroupLogins: [],
+    };
+    for (const entry of data.entries) {
+      const student = [...this.users.values()].find(
+        (u) => u.login.toLowerCase() === entry.login && u.role === 'student',
+      );
+      if (!student || !members.has(student.id)) {
+        result.notInGroupLogins.push(entry.login);
+        continue;
+      }
+      if (this.findAward(data.activityId, student.id)) {
+        result.alreadyAwardedLogins.push(entry.login);
+        continue;
+      }
+      const overridePoints =
+        activity.rewardType === 'badge' || entry.points === null || entry.points === activity.points
+          ? null
+          : entry.points;
+      const now = new Date();
+      this.awards.push({
+        id: randomUUID(),
+        activityId: data.activityId,
+        studentId: student.id,
+        overridePoints,
+        awardedBy: data.awardedBy,
+        createdAt: now,
+        updatedAt: now,
+      });
+      result.awardedLogins.push(entry.login);
     }
     return result;
   }
@@ -1062,6 +1105,165 @@ describe('Activities and Activity Templates (e2e)', () => {
         .send(valid)
         .expect(403);
       await request(app.getHttpServer()).post(path).send(valid).expect(401);
+      expect(repository.awards).toHaveLength(0);
+    });
+  });
+
+  describe('activity results CSV import (SCRUM-147)', () => {
+    async function seedActivity(
+      groupId: string,
+      body: Record<string, unknown> = { name: 'Lab 1', rewardType: 'points', points: 5 },
+    ): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post(`/api/groups/${groupId}/activities`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .send(body)
+        .expect(201);
+      return res.body.id as string;
+    }
+
+    function upload(
+      groupId: string,
+      activityId: string,
+      csv: string,
+      fields: Record<string, string> = {
+        studentColumn: 'login',
+        studentIdentifier: 'login',
+        resultColumn: 'wynik',
+      },
+      user: UserSummary | null = LECTURER_1,
+    ) {
+      let req = request(app.getHttpServer()).post(
+        `/api/groups/${groupId}/activities/${activityId}/import`,
+      );
+      if (user) req = req.set('Cookie', cookieFor(user));
+      for (const [key, value] of Object.entries(fields)) req = req.field(key, value);
+      return req.attach('file', Buffer.from(csv, 'utf-8'), 'wyniki.csv');
+    }
+
+    function overrideOf(activityId: string, studentId: string): number | null | undefined {
+      return repository.awards.find((a) => a.activityId === activityId && a.studentId === studentId)
+        ?.overridePoints;
+    }
+
+    it('imports points: base result, override, skipped, invalid and students outside the group', async () => {
+      const groupId = await seedGroup(LECTURER_1);
+      repository.members.set(groupId, new Set([STUDENT_1.id, STUDENT_2.id]));
+      const activityId = await seedActivity(groupId);
+
+      const res = await upload(
+        groupId,
+        activityId,
+        'login;wynik\nSTUDENT1;5\nstudent2;3,5\noutsider;2\nnieznany;2\nstudent2;4\n;3\nstudent1;-\n',
+      ).expect(200);
+
+      expect(res.body).toEqual({
+        activityId,
+        awarded: 2,
+        awardedLogins: ['student1', 'student2'],
+        alreadyAwarded: 0,
+        alreadyAwardedLogins: [],
+        notInGroupLogins: ['outsider', 'nieznany'],
+        skipped: 1,
+        invalid: 2,
+        errors: [
+          { row: 6, value: 'student2', reason: 'Duplicate student in file (first in row 3)' },
+          { row: 7, value: '', reason: 'Login is empty' },
+        ],
+      });
+      // Equal to the base points -> inherits them (override NULL); a different result is stored.
+      expect(overrideOf(activityId, STUDENT_1.id)).toBeNull();
+      expect(overrideOf(activityId, STUDENT_2.id)).toBe(3.5);
+    });
+
+    it('does not change existing awards on repeated import', async () => {
+      const groupId = await seedGroup(LECTURER_1);
+      repository.members.set(groupId, new Set([STUDENT_1.id, STUDENT_2.id]));
+      const activityId = await seedActivity(groupId);
+
+      await upload(groupId, activityId, 'login,wynik\nstudent1,3\n').expect(200);
+      const again = await upload(
+        groupId,
+        activityId,
+        'login,wynik\nstudent1,4\nstudent2,5\n',
+      ).expect(200);
+
+      expect(again.body).toMatchObject({
+        awarded: 1,
+        awardedLogins: ['student2'],
+        alreadyAwarded: 1,
+        alreadyAwardedLogins: ['student1'],
+      });
+      expect(overrideOf(activityId, STUDENT_1.id)).toBe(3);
+      expect(repository.awards).toHaveLength(2);
+    });
+
+    it('imports badges from an e-mail column with positive and skipped markers', async () => {
+      const groupId = await seedGroup(LECTURER_1);
+      repository.members.set(groupId, new Set([STUDENT_1.id, STUDENT_2.id]));
+      const activityId = await seedActivity(groupId, {
+        name: 'Odznaka',
+        rewardType: 'badge',
+        badgeName: 'Aktywny',
+      });
+
+      const res = await upload(
+        groupId,
+        activityId,
+        'E-mail,Odznaka\nstudent1@st.amu.edu.pl,TAK\nstudent2@st.amu.edu.pl,nie\noutsider@x,x\nbad,tak\n',
+        { studentColumn: 'e-mail', studentIdentifier: 'email', resultColumn: 'Odznaka' },
+        ADMIN_1,
+      ).expect(200);
+
+      expect(res.body).toMatchObject({
+        awardedLogins: ['student1'],
+        notInGroupLogins: ['outsider'],
+        skipped: 1,
+        errors: [{ row: 5, value: 'bad', reason: 'E-mail is not a valid address' }],
+      });
+      expect(overrideOf(activityId, STUDENT_1.id)).toBeNull();
+    });
+
+    it('rejects a missing mapping field, an unknown column and a missing file with 400', async () => {
+      const groupId = await seedGroup(LECTURER_1);
+      const activityId = await seedActivity(groupId);
+
+      await upload(groupId, activityId, 'login,wynik\nstudent1,5\n', {
+        studentColumn: 'login',
+        resultColumn: 'wynik',
+      }).expect(400);
+      await upload(groupId, activityId, 'login,wynik\nstudent1,5\n', {
+        studentColumn: 'login',
+        studentIdentifier: 'pesel',
+        resultColumn: 'wynik',
+      }).expect(400);
+      await upload(groupId, activityId, 'login,wynik\nstudent1,5\n', {
+        studentColumn: 'login',
+        studentIdentifier: 'login',
+        resultColumn: 'ocena',
+      }).expect(400);
+
+      const noFile = await request(app.getHttpServer())
+        .post(`/api/groups/${groupId}/activities/${activityId}/import`)
+        .set('Cookie', cookieFor(LECTURER_1))
+        .field('studentColumn', 'login')
+        .field('studentIdentifier', 'login')
+        .field('resultColumn', 'wynik')
+        .expect(400);
+      expect(noFile.body.message).toBe('CSV file is required');
+      expect(repository.awards).toHaveLength(0);
+    });
+
+    it('checks access: 401 without a session, 403 for a student and another lecturer, 404 for a missing activity', async () => {
+      const groupId = await seedGroup(LECTURER_1);
+      const activityId = await seedActivity(groupId);
+      const csv = 'login,wynik\nstudent1,5\n';
+
+      await upload(groupId, activityId, csv, undefined, null).expect(401);
+      await upload(groupId, activityId, csv, undefined, STUDENT_1).expect(403);
+      await upload(groupId, activityId, csv, undefined, LECTURER_2).expect(403);
+      await upload(groupId, '77777777-7777-4777-8777-777777777777', csv).expect(404);
+      await upload(groupId, 'not-a-uuid', csv).expect(400);
       expect(repository.awards).toHaveLength(0);
     });
   });

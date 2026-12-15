@@ -3,6 +3,7 @@ import { AuthModule } from '../auth/auth.module';
 import { DrizzleGroupsRepository, GroupsRepository } from '../db';
 import { UsersModule } from '../users/users.module';
 import { ActivitiesController } from './activities.controller';
+import { ActivityCsvParserService } from './activity-csv-parser.service';
 import { ActivityTemplatesController } from './activity-templates.controller';
 import { CoursesController } from './courses.controller';
 import { GroupsController } from './groups.controller';
@@ -20,6 +21,7 @@ import { StudentPointsController } from './student-points.controller';
   ],
   providers: [
     GroupsService,
+    ActivityCsvParserService,
     {
       provide: GroupsRepository,
       useClass: DrizzleGroupsRepository,

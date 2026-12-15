@@ -138,3 +138,47 @@ export interface UpdateActivityAwardRequest {
   /** Same range as BulkActivityAwardRequest.overridePoints; null inherits the base points. */
   overridePoints: number | null;
 }
+
+/** How the student column of an activity results CSV identifies the student. */
+export const ACTIVITY_STUDENT_IDENTIFIERS = ['login', 'email'] as const;
+export type ActivityStudentIdentifier = (typeof ACTIVITY_STUDENT_IDENTIFIERS)[number];
+
+/**
+ * Text fields of the multipart body of POST /api/groups/:id/activities/:activityId/import,
+ * sent next to the `file` part. Columns are named by their header (case-insensitive).
+ */
+export interface ActivityImportMappingFields {
+  studentColumn: string;
+  studentIdentifier: ActivityStudentIdentifier;
+  resultColumn: string;
+}
+
+/** One row of an activity results CSV that was not imported, with the reason. */
+export interface ActivityImportRowError {
+  /** 1-based line in the file where the row ends; the header is line 1. */
+  row: number;
+  /** Student column value as written in the file; the login for result errors. */
+  value: string;
+  reason: string;
+}
+
+/**
+ * Response body of POST /api/groups/:id/activities/:activityId/import.
+ * `awarded`, `alreadyAwarded` and `invalid` are counts; logins keep file order.
+ */
+export interface ActivityImportReport {
+  activityId: string;
+  /** Students who received a new award. */
+  awarded: number;
+  awardedLogins: string[];
+  /** Students who already had this award; it was left unchanged. */
+  alreadyAwarded: number;
+  alreadyAwardedLogins: string[];
+  /** Logins (from the student column) that are not students of this group; nothing awarded. */
+  notInGroupLogins: string[];
+  /** Rows with a result but no award, e.g. empty, "-" or "nie"; not errors. */
+  skipped: number;
+  /** Number of rows in `errors`. */
+  invalid: number;
+  errors: ActivityImportRowError[];
+}
