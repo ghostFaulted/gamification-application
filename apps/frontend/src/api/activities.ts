@@ -284,6 +284,9 @@ export function activityImportErrorMessage(error: unknown): string {
     if (error.status === 403) {
       return 'Nie masz uprawnień do importowania wyników w tej grupie.';
     }
+    if (error.status === 409) {
+      return 'Typ nagrody aktywności zmienił się w trakcie importu. Wgraj plik ponownie.';
+    }
     if (error.status === 404) {
       return 'Aktywność lub grupa nie istnieje albo została usunięta. Odśwież listę.';
     }
@@ -331,10 +334,16 @@ const IMPORT_REASON_TRANSLATIONS: ReadonlyArray<[RegExp, string]> = [
   [/^Result exceeds /, 'Wynik jest za duży'],
 ];
 
+const ROW_FIELDS_REASON = /^Row has (\d+) fields, expected (\d+)$/;
+
 /** Polish text for a row error reason from the import report. */
 export function translateActivityImportReason(reason: string): string {
   for (const [pattern, polish] of IMPORT_REASON_TRANSLATIONS) {
     if (pattern.test(reason)) return polish;
+  }
+  const rowFields = ROW_FIELDS_REASON.exec(reason);
+  if (rowFields) {
+    return `Liczba pól w wierszu: ${rowFields[1]}, w nagłówku: ${rowFields[2]} – sprawdź separator i cudzysłowy`;
   }
   const unknownBadge = /^Unknown badge result "(.*)"$/.exec(reason);
   if (unknownBadge) return `Nierozpoznany wynik odznaki „${unknownBadge[1]}”`;

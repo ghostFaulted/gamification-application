@@ -43,9 +43,13 @@ function guessStudentColumn(preview: CsvHeaderPreview): {
   identifier: ActivityStudentIdentifier;
 } {
   const names = preview.headers.map((header) => header.trim().toLowerCase());
-  const login = names.findIndex((name) => name === 'login');
+  const duplicates = new Set(preview.duplicateIndexes);
+  // A duplicated header cannot be mapped (the options are disabled, the backend rejects it).
+  const findUnique = (matches: (name: string) => boolean) =>
+    names.findIndex((name, index) => !duplicates.has(index) && matches(name));
+  const login = findUnique((name) => name === 'login');
   if (login >= 0) return { index: String(login), identifier: 'login' };
-  const email = names.findIndex((name) => ['e-mail', 'email', 'mail'].includes(name));
+  const email = findUnique((name) => ['e-mail', 'email', 'mail'].includes(name));
   if (email >= 0) return { index: String(email), identifier: 'email' };
   return { index: '', identifier: 'login' };
 }
@@ -139,6 +143,15 @@ export function ImportActivityResultsDialog({
     if (resultColumn === '') errors.result = 'Wybierz kolumnę wyniku.';
     if (studentColumn !== '' && studentColumn === resultColumn) {
       errors.result = 'Kolumna wyniku musi być inna niż kolumna studenta.';
+    }
+    if (fileState.status === 'ready') {
+      const duplicated = new Set(fileState.preview.duplicateIndexes.map(String));
+      if (duplicated.has(studentColumn)) {
+        errors.student = 'Nagłówek kolumny studenta powtarza się w pliku. Wybierz inną kolumnę.';
+      }
+      if (duplicated.has(resultColumn)) {
+        errors.result = 'Nagłówek kolumny wyniku powtarza się w pliku. Wybierz inną kolumnę.';
+      }
     }
     setFieldErrors(errors);
     if (errors.student || errors.result) return;

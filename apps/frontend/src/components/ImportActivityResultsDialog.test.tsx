@@ -79,6 +79,44 @@ describe('ImportActivityResultsDialog (SCRUM-148)', () => {
     expect((screen.getByLabelText('Login') as HTMLInputElement).checked).toBe(true);
   });
 
+  it('does not preselect a login or e-mail column whose header is duplicated', async () => {
+    renderDialog();
+    await chooseFile('login,Login,wynik\ns1,s1,5\n');
+    expect(((await screen.findByLabelText('Kolumna studenta')) as HTMLSelectElement).value).toBe(
+      '',
+    );
+
+    await chooseFile('E-mail,e-mail,wynik\ns1@x,s1@x,5\n', 'maile.csv');
+    await screen.findByText(/plik „maile.csv”/);
+    expect((screen.getByLabelText('Kolumna studenta') as HTMLSelectElement).value).toBe('');
+    expect((screen.getByLabelText('Login') as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('preselects the e-mail column when the login header is duplicated', async () => {
+    renderDialog();
+    await chooseFile('login,LOGIN,E-mail,wynik\ns1,s1,s1@x,5\n');
+    expect(((await screen.findByLabelText('Kolumna studenta')) as HTMLSelectElement).value).toBe(
+      '2',
+    );
+    expect((screen.getByLabelText('E-mail') as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('does not send the import when a duplicated column is selected', async () => {
+    const { fetchMock } = renderDialog();
+    await chooseFile('login,Login,wynik\ns1,s1,5\n');
+    await screen.findByLabelText('Kolumna studenta');
+    fireEvent.change(screen.getByLabelText('Kolumna studenta'), { target: { value: '0' } });
+    fireEvent.change(screen.getByLabelText('Kolumna wyniku'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Importuj' }));
+
+    expect(
+      await screen.findByText(
+        'Nagłówek kolumny studenta powtarza się w pliku. Wybierz inną kolumnę.',
+      ),
+    ).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([url]) => url === IMPORT_URL)).toBe(false);
+  });
+
   it('requires both columns and different ones', async () => {
     const { fetchMock } = renderDialog();
     fireEvent.click(screen.getByRole('button', { name: 'Importuj' }));

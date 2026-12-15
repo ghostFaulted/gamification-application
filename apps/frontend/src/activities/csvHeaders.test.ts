@@ -48,3 +48,22 @@ describe('readCsvHeaders (SCRUM-148)', () => {
     expect(!result.ok && result.message).toContain(message);
   });
 });
+
+describe('detectDelimiter consistency with the backend (CodeRabbit review of SCRUM-147)', () => {
+  it('detects ";" when a semicolon-separated header contains commas', () => {
+    expect(detectDelimiter('login;Ocena (0,1,2)\ns1;5\n')).toBe(';');
+    expect(detectDelimiter('login;"Ocena, pkt";uwagi\ns1;5;x\n')).toBe(';');
+    expect(readCsvHeaders('login;Ocena (0,1,2)\ns1;5\n')).toMatchObject({
+      ok: true,
+      preview: { delimiter: ';', headers: ['login', 'Ocena (0,1,2)'] },
+    });
+  });
+
+  it('keeps ordinary files and a malformed comma row', () => {
+    expect(detectDelimiter('login,wynik\ns1,5\n')).toBe(',');
+    expect(detectDelimiter('login;wynik\ns1;2,5\n')).toBe(';');
+    expect(detectDelimiter('login,wynik\ns1,2,5\ns2,4\n')).toBe(',');
+    expect(detectDelimiter('login;"Ocena, pkt"\n')).toBe(';');
+    expect(detectDelimiter('login,"a;b"\n')).toBe(',');
+  });
+});

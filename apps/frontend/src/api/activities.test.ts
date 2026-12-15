@@ -389,3 +389,14 @@ describe('importActivityResults (SCRUM-148)', () => {
     );
   });
 });
+
+describe('activity import review fixes', () => {
+  it('translates the field count reason and the reward type conflict', () => {
+    expect(translateActivityImportReason('Row has 3 fields, expected 2')).toBe(
+      'Liczba pól w wierszu: 3, w nagłówku: 2 – sprawdź separator i cudzysłowy',
+    );
+    expect(activityImportErrorMessage(new ApiError(409, 'Activity reward type changed'))).toBe(
+      'Typ nagrody aktywności zmienił się w trakcie importu. Wgraj plik ponownie.',
+    );
+  });
+});

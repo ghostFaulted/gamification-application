@@ -85,14 +85,65 @@ function splitRecords(text: string, delimiter: CsvDelimiter): Record[] | null {
 
 const isBlank = (record: Record) => record.cells.every((cell) => cell === '');
 
-/** The delimiter that splits the header into more columns wins; a tie means ",". */
-export function detectDelimiter(text: string): CsvDelimiter {
-  const columns = (delimiter: CsvDelimiter) => {
-    const records = splitRecords(text, delimiter);
-    const header = records?.find((record) => !isBlank(record));
-    return header?.cells.length ?? 0;
+interface DelimiterScore {
+  parsed: boolean;
+  columns: number;
+  consistentRows: number;
+  dataRows: number;
+}
+
+function scoreDelimiter(text: string, delimiter: CsvDelimiter): DelimiterScore {
+  const records = splitRecords(text, delimiter);
+  if (!records) return { parsed: false, columns: 0, consistentRows: 0, dataRows: 0 };
+  const [header, ...rows] = records.filter((record) => !isBlank(record));
+  const columns = header?.cells.length ?? 0;
+  return {
+    parsed: true,
+    columns,
+    consistentRows: rows.filter((row) => row.cells.length === columns).length,
+    dataRows: rows.length,
   };
-  return columns(';') > columns(',') ? ';' : ',';
+}
+
+/** First non-empty line of the text, as raw characters (quotes kept). */
+function headerRecord(text: string): string {
+  return text.split(/\r\n|\n|\r/).find((line) => line.trim() !== '') ?? '';
+}
+
+function countOutsideQuotes(record: string, delimiter: CsvDelimiter): number {
+  let quoted = false;
+  let count = 0;
+  for (const ch of record) {
+    if (ch === '"') quoted = !quoted;
+    else if (!quoted && ch === delimiter) count += 1;
+  }
+  return count;
+}
+
+/**
+ * Picks "," or ";" like the backend parser (ActivityCsvParserService.detectDelimiter):
+ * 1. a delimiter the file cannot be parsed with loses;
+ * 2. only a delimiter that splits the header into several columns can be the real one;
+ * 3. then the delimiter whose data rows match the header's column count more often wins;
+ * 4. for a header-only file, the delimiter that occurs more often outside quotes wins;
+ * 5. then more header columns; a tie means ",".
+ */
+export function detectDelimiter(text: string): CsvDelimiter {
+  const comma = scoreDelimiter(text, ',');
+  const semicolon = scoreDelimiter(text, ';');
+  if (comma.parsed !== semicolon.parsed) return comma.parsed ? ',' : ';';
+
+  if (comma.columns >= 2 && semicolon.columns < 2) return ',';
+  if (semicolon.columns >= 2 && comma.columns < 2) return ';';
+
+  if (comma.dataRows > 0 && semicolon.dataRows > 0) {
+    const ratio = (score: DelimiterScore) => score.consistentRows / score.dataRows;
+    if (ratio(semicolon) !== ratio(comma)) return ratio(semicolon) > ratio(comma) ? ';' : ',';
+  } else if (semicolon.columns >= 2 && comma.columns >= 2) {
+    const outside = (delimiter: CsvDelimiter) => countOutsideQuotes(headerRecord(text), delimiter);
+    if (outside(';') !== outside(',')) return outside(';') > outside(',') ? ';' : ',';
+  }
+  return semicolon.columns > comma.columns ? ';' : ',';
 }
 
 /**
