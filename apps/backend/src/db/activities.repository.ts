@@ -103,6 +103,13 @@ export class BadgeActivityOverridePointsError extends Error {
   }
 }
 
+export class ActivityRewardTypeChangedError extends Error {
+  constructor() {
+    super('Activity reward type changed during the import. Upload the file again');
+    this.name = 'ActivityRewardTypeChangedError';
+  }
+}
+
 export class UnknownStudentIdsError extends Error {
   constructor(readonly studentIds: string[]) {
     super(`Unknown student ids: ${studentIds.join(', ')}`);
@@ -629,6 +636,8 @@ export interface ImportActivityAwardsData {
   /** Unique logins (lowercased) in file order. */
   entries: ImportActivityAwardEntry[];
   awardedBy: string;
+  /** Reward type the results were interpreted for; a different current type rejects the import. */
+  rewardType: ActivityRewardType;
 }
 
 export interface ImportActivityAwardsResult {
@@ -636,6 +645,20 @@ export interface ImportActivityAwardsResult {
   alreadyAwardedLogins: string[];
   /** Logins without an account, of a non-student account, or of a student not in the group. */
   notInGroupLogins: string[];
+}
+
+/**
+ * Rows per statement in the import. The INSERT binds 4 parameters per row and the lookups one
+ * per login, so 5000 keeps every statement far below PostgreSQL's limit of 65535 parameters.
+ */
+const IMPORT_BATCH_SIZE = 5000;
+
+function batches<T>(items: readonly T[]): T[][] {
+  const result: T[][] = [];
+  for (let start = 0; start < items.length; start += IMPORT_BATCH_SIZE) {
+    result.push(items.slice(start, start + IMPORT_BATCH_SIZE));
+  }
+  return result;
 }
 
 /**
@@ -660,34 +683,40 @@ export async function importActivityAwards(
     if (!activity) {
       throw new ActivityNotFoundError();
     }
+    // The results were interpreted for data.rewardType before this lock was taken; a concurrent
+    // edit may have switched the type (possible while the activity had no awards).
+    if (activity.rewardType !== data.rewardType) {
+      throw new ActivityRewardTypeChangedError();
+    }
     const basePoints = activity.points !== null ? Number(activity.points) : null;
 
     const logins = data.entries.map((entry) => entry.login);
-    const accounts =
-      logins.length === 0
-        ? []
-        : await tx
-            .select({ id: users.id, login: users.login, role: users.role })
-            .from(users)
-            .where(inArray(sql`lower(${users.login})`, logins));
+    const accounts: Array<{ id: string; login: string; role: string }> = [];
+    for (const batch of batches(logins)) {
+      accounts.push(
+        ...(await tx
+          .select({ id: users.id, login: users.login, role: users.role })
+          .from(users)
+          .where(inArray(sql`lower(${users.login})`, batch))),
+      );
+    }
     const studentByLogin = new Map(
       accounts.filter((row) => row.role === 'student').map((row) => [row.login.toLowerCase(), row]),
     );
 
     const studentIds = [...studentByLogin.values()].map((row) => row.id);
-    const memberRows =
-      studentIds.length === 0
-        ? []
-        : await tx
-            .select({ studentId: groupStudents.studentId })
-            .from(groupStudents)
-            .where(
-              and(
-                eq(groupStudents.groupId, data.groupId),
-                inArray(groupStudents.studentId, studentIds),
-              ),
-            )
-            .for('share');
+    const memberRows: Array<{ studentId: string }> = [];
+    for (const batch of batches(studentIds)) {
+      memberRows.push(
+        ...(await tx
+          .select({ studentId: groupStudents.studentId })
+          .from(groupStudents)
+          .where(
+            and(eq(groupStudents.groupId, data.groupId), inArray(groupStudents.studentId, batch)),
+          )
+          .for('share')),
+      );
+    }
     const memberIds = new Set(memberRows.map((row) => row.studentId));
 
     const result: ImportActivityAwardsResult = {
@@ -721,12 +750,15 @@ export async function importActivityAwards(
           awardedBy: data.awardedBy,
           overridePoints: candidate.overridePoints,
         }));
-      const rows = await tx
-        .insert(activityAwards)
-        .values(values)
-        .onConflictDoNothing({ target: [activityAwards.activityId, activityAwards.studentId] })
-        .returning({ studentId: activityAwards.studentId });
-      for (const row of rows) inserted.add(row.studentId);
+      // Batches follow the global student id order, so concurrent awards still lock in one order.
+      for (const batch of batches(values)) {
+        const rows = await tx
+          .insert(activityAwards)
+          .values(batch)
+          .onConflictDoNothing({ target: [activityAwards.activityId, activityAwards.studentId] })
+          .returning({ studentId: activityAwards.studentId });
+        for (const row of rows) inserted.add(row.studentId);
+      }
     }
 
     for (const candidate of candidates) {

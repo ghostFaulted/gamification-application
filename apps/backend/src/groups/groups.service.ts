@@ -26,6 +26,7 @@ import {
   ActivityAwardNotFoundError,
   ActivityHasAwardsError,
   ActivityNotFoundError,
+  ActivityRewardTypeChangedError,
   BadgeActivityOverridePointsError,
   CourseHasGroupsError,
   UnknownStudentIdsError,
@@ -133,7 +134,10 @@ function rethrowActivityAwardError(error: unknown): never {
   if (error instanceof ActivityNotFoundError || error instanceof ActivityAwardNotFoundError) {
     throw new NotFoundException(error.message);
   }
-  if (error instanceof BadgeActivityOverridePointsError) {
+  if (
+    error instanceof BadgeActivityOverridePointsError ||
+    error instanceof ActivityRewardTypeChangedError
+  ) {
     throw new ConflictException(error.message);
   }
   if (error instanceof UnknownStudentIdsError) {
@@ -625,6 +629,7 @@ export class GroupsService {
         activityId,
         entries: interpreted.awards.map(({ login, points }) => ({ login, points })),
         awardedBy: actor.sub,
+        rewardType: activity.rewardType,
       });
     } catch (error) {
       rethrowActivityAwardError(error);

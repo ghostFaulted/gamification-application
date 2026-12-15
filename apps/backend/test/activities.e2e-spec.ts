@@ -11,6 +11,7 @@ import {
   ActivityAwardNotFoundError,
   ActivityHasAwardsError,
   ActivityNotFoundError,
+  ActivityRewardTypeChangedError,
   BadgeActivityOverridePointsError,
   GroupsRepository,
   UnknownStudentIdsError,
@@ -206,6 +207,9 @@ class InMemoryActivitiesRepository extends GroupsRepository {
     data: ImportActivityAwardsData,
   ): Promise<ImportActivityAwardsResult> {
     const activity = this.requireActivity(data.groupId, data.activityId);
+    if (activity.rewardType !== data.rewardType) {
+      throw new ActivityRewardTypeChangedError();
+    }
     const members = this.members.get(data.groupId) ?? new Set<string>();
     const result: ImportActivityAwardsResult = {
       awardedLogins: [],
