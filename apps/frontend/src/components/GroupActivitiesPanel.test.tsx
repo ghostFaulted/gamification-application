@@ -394,6 +394,54 @@ describe('GroupActivitiesPanel save as template and delete', () => {
     });
   });
 
+  it('offers a just saved template when the next activity is created', async () => {
+    const saved: ActivityTemplateDto = {
+      ...template,
+      id: 't2',
+      name: 'Kolokwium 1',
+      description: 'Zakres: wykłady 1-3',
+      points: 10,
+    };
+    const fetchMock = await renderPanel(
+      routes([points], [], {
+        ['GET ' + TEMPLATES_URL]: [() => jsonResponse(200, []), () => jsonResponse(200, [saved])],
+        ['POST ' + TEMPLATES_URL]: [() => jsonResponse(201, saved)],
+        ['POST ' + ACTIVITIES_URL + '/from-template']: [
+          () => jsonResponse(201, { ...points, id: 'a5', name: 'Kolokwium 2' }),
+        ],
+      }),
+    );
+    await screen.findByText('Kolokwium 1');
+    fireEvent.click(screen.getByRole('button', { name: 'Dodaj aktywność' }));
+    const first = await screen.findByRole('dialog', { name: 'Nowa aktywność' });
+    expect(await within(first).findByText(/Nie masz jeszcze szablonów/)).toBeTruthy();
+    fireEvent.click(within(first).getByRole('button', { name: 'Anuluj' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Zapisz aktywność Kolokwium 1 jako szablon' }),
+    );
+    await screen.findByText('Zapisano aktywność „Kolokwium 1” jako szablon „Kolokwium 1”.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dodaj aktywność' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nowa aktywność' });
+    const radio = within(dialog).getByRole('radio', { name: 'Z szablonu' }) as HTMLInputElement;
+    await waitFor(() => expect(radio.disabled).toBe(false));
+    fireEvent.click(radio);
+    fireEvent.click(within(dialog).getByRole('combobox', { name: 'Szablon' }));
+    fireEvent.click(within(dialog).getByRole('option', { name: 'Kolokwium 1 (10 pkt)' }));
+    fireEvent.change(within(dialog).getByLabelText('Nazwa (opcjonalnie)'), {
+      target: { value: 'Kolokwium 2' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Dodaj aktywność' }));
+
+    expect(await screen.findByText('Kolokwium 2')).toBeTruthy();
+    expect(bodyOf(calls(fetchMock, 'POST', ACTIVITIES_URL + '/from-template')[0])).toEqual({
+      templateId: 't2',
+      name: 'Kolokwium 2',
+    });
+  });
+
   it('shows an error toast when saving as a template fails', async () => {
     await renderPanel(
       routes([points], [], {
