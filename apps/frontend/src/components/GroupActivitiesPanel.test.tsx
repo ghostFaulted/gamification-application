@@ -764,6 +764,127 @@ describe('GroupActivitiesPanel CodeRabbit review fixes (PR #59)', () => {
   });
 });
 
+describe('GroupActivitiesPanel import of activity results (SCRUM-148)', () => {
+  it('opens the import dialog from an activity row and reloads the list after new awards', async () => {
+    const report = {
+      activityId: 'a1',
+      awarded: 2,
+      awardedLogins: ['s1', 's2'],
+      alreadyAwarded: 0,
+      alreadyAwardedLogins: [],
+      notInGroupLogins: [],
+      skipped: 0,
+      invalid: 0,
+      errors: [],
+    };
+    const fetchMock = await renderPanel({
+      ...routes([points], [template], {
+        'POST /api/groups/g1/activities/a1/import': [() => jsonResponse(200, report)],
+      }),
+      ['GET ' + ACTIVITIES_URL]: [
+        () => jsonResponse(200, [points]),
+        () => jsonResponse(200, [{ ...points, awardCount: 2 }]),
+      ],
+    });
+    await screen.findByRole('button', { name: 'Importuj wyniki aktywności Kolokwium 1 z CSV' });
+    const rowCount = () =>
+      screen.getByText('Kolokwium 1').closest('tr')?.querySelector('.activities__count')
+        ?.textContent;
+    expect(rowCount()).toBe('0');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Importuj wyniki aktywności Kolokwium 1 z CSV' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).getByRole('heading', { name: 'Import wyników: Kolokwium 1' }),
+    ).toBeTruthy();
+
+    const file = new File(['login,wynik\ns1,5\ns2,5\n'], 'wyniki.csv', { type: 'text/csv' });
+    fireEvent.change(within(dialog).getByLabelText('Plik CSV z wynikami'), {
+      target: { files: [file] },
+    });
+    await within(dialog).findByLabelText('Kolumna wyniku');
+    fireEvent.change(within(dialog).getByLabelText('Kolumna wyniku'), { target: { value: '1' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Importuj' }));
+    await within(dialog).findByRole('heading', { name: 'Raport importu wyników' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Zamknij' }));
+
+    expect(
+      await screen.findByText(
+        'Zaimportowano wyniki aktywności „Kolokwium 1”: przyznano: 2, już miało nagrodę: 0.',
+      ),
+    ).toBeTruthy();
+    await waitFor(() => expect(calls(fetchMock, 'GET', ACTIVITIES_URL)).toHaveLength(2));
+    await waitFor(() => expect(rowCount()).toBe('2'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('GroupActivitiesPanel import refreshes students (review of SCRUM-148)', () => {
+  async function importWith(report: Record<string, unknown>) {
+    const onAwardsChanged = vi.fn();
+    const fetchMock = mockApi({
+      ...routes([points], [template], {
+        'POST /api/groups/g1/activities/a1/import': [() => jsonResponse(200, report)],
+      }),
+      ['GET ' + ACTIVITIES_URL]: [
+        () => jsonResponse(200, [points]),
+        () => jsonResponse(200, [{ ...points, awardCount: 2 }]),
+      ],
+    });
+    render(<GroupActivitiesPanel groupId={GROUP_ID} onAwardsChanged={onAwardsChanged} />);
+    await screen.findByRole('button', { name: 'Importuj wyniki aktywności Kolokwium 1 z CSV' });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Importuj wyniki aktywności Kolokwium 1 z CSV' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    const file = new File(['login,wynik\ns1,5\n'], 'wyniki.csv', { type: 'text/csv' });
+    fireEvent.change(within(dialog).getByLabelText('Plik CSV z wynikami'), {
+      target: { files: [file] },
+    });
+    await within(dialog).findByLabelText('Kolumna wyniku');
+    fireEvent.change(within(dialog).getByLabelText('Kolumna wyniku'), { target: { value: '1' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Importuj' }));
+    await within(dialog).findByRole('heading', { name: 'Raport importu wyników' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Zamknij' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    return { onAwardsChanged, fetchMock };
+  }
+
+  const base = {
+    activityId: 'a1',
+    awardedLogins: [],
+    alreadyAwarded: 0,
+    alreadyAwardedLogins: [],
+    notInGroupLogins: [],
+    skipped: 0,
+    invalid: 0,
+    errors: [],
+  };
+
+  it('notifies the page (pointsTotal) and reloads the list once when the import adds awards', async () => {
+    const { onAwardsChanged, fetchMock } = await importWith({
+      ...base,
+      awarded: 2,
+      awardedLogins: ['s1', 's2'],
+    });
+    expect(onAwardsChanged).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(calls(fetchMock, 'GET', ACTIVITIES_URL)).toHaveLength(2));
+    expect(calls(fetchMock, 'GET', ACTIVITIES_URL)).toHaveLength(2);
+  });
+
+  it('does not notify the page or reload when the import adds no awards', async () => {
+    const { onAwardsChanged, fetchMock } = await importWith({
+      ...base,
+      awarded: 0,
+      alreadyAwarded: 1,
+      alreadyAwardedLogins: ['s1'],
+    });
+    expect(onAwardsChanged).not.toHaveBeenCalled();
+    expect(calls(fetchMock, 'GET', ACTIVITIES_URL)).toHaveLength(1);
+  });
+});
+
 describe('GroupActivitiesPanel grading (SCRUM-145, SCRUM-157)', () => {
   it('opens the grading dialog from "Oceń" and reloads the list so awardCount updates', async () => {
     const fetchMock = await renderPanel(
