@@ -25,65 +25,91 @@ interface Record {
   cells: string[];
 }
 
+const RECORD_DELIMITERS = ['\r', '\n'];
+/** csv-parse trims spaces and tabs by default. */
+const isTrimable = (ch: string) => ch === ' ' || ch === '\t';
+
 /**
- * Splits CSV text into records. Quoted fields may contain the delimiter, quotes ("") and
- * line breaks; CRLF, LF and CR end a record. Returns null for an unterminated quote.
+ * Splits CSV text into records the way the backend parser does (csv-parse 7.0.3 with
+ * trim, skip_empty_lines and relax_column_count, without relax_quotes):
+ * - quoted fields may contain the delimiter, quotes ("") and line breaks; CRLF, LF and CR end a record;
+ * - a quote inside an unquoted field, or a character other than spaces/tabs after a closing
+ *   quote, makes the text invalid for this delimiter;
+ * - records that are physically empty lines (or only spaces/tabs) are skipped, while
+ *   delimiter-only records such as ";;" and quoted empty fields such as `""` are kept.
+ * Returns null when the text is invalid for the delimiter.
  */
 function splitRecords(text: string, delimiter: CsvDelimiter): Record[] | null {
   const records: Record[] = [];
   let cells: string[] = [];
   let field = '';
-  let quoted = false;
+  let quoting = false;
+  let wasQuoting = false;
   let i = 0;
-  const endRecord = () => {
+
+  const endField = () => {
     cells.push(field.trim());
-    records.push({ cells });
-    cells = [];
     field = '';
+    wasQuoting = false;
+  };
+  const endRecord = () => {
+    // skip_empty_lines: a line without any field content, delimiter or quotes.
+    const emptyLine = !wasQuoting && cells.length === 0 && field === '';
+    endField();
+    if (!emptyLine) records.push({ cells });
+    cells = [];
   };
 
   while (i < text.length) {
     const ch = text[i];
-    if (quoted) {
+    if (quoting) {
       if (ch === '"') {
         if (text[i + 1] === '"') {
           field += '"';
           i += 2;
           continue;
         }
-        quoted = false;
+        quoting = false;
+        wasQuoting = true;
       } else {
         field += ch;
       }
       i += 1;
       continue;
     }
-    if (ch === '"' && field.trim() === '') {
-      quoted = true;
-      field = '';
-      i += 1;
-      continue;
-    }
     if (ch === delimiter) {
-      cells.push(field.trim());
-      field = '';
+      endField();
       i += 1;
       continue;
     }
-    if (ch === '\r' || ch === '\n') {
+    if (RECORD_DELIMITERS.includes(ch)) {
       endRecord();
       i += ch === '\r' && text[i + 1] === '\n' ? 2 : 1;
+      continue;
+    }
+    if (ch === '"') {
+      if (wasQuoting || field !== '') return null; // INVALID_OPENING_QUOTE
+      quoting = true;
+      i += 1;
+      continue;
+    }
+    if (wasQuoting) {
+      // After a closing quote only spaces/tabs may follow before the delimiter or line end.
+      if (!isTrimable(ch)) return null; // CSV_INVALID_CLOSING_QUOTE
+      i += 1;
+      continue;
+    }
+    if (isTrimable(ch) && field === '') {
+      i += 1; // leading spaces/tabs of an unquoted field (ltrim)
       continue;
     }
     field += ch;
     i += 1;
   }
-  if (quoted) return null;
-  if (field !== '' || cells.length > 0) endRecord();
+  if (quoting) return null;
+  if (wasQuoting || cells.length > 0 || field !== '') endRecord();
   return records;
 }
-
-const isBlank = (record: Record) => record.cells.every((cell) => cell === '');
 
 interface DelimiterScore {
   parsed: boolean;
@@ -95,7 +121,7 @@ interface DelimiterScore {
 function scoreDelimiter(text: string, delimiter: CsvDelimiter): DelimiterScore {
   const records = splitRecords(text, delimiter);
   if (!records) return { parsed: false, columns: 0, consistentRows: 0, dataRows: 0 };
-  const [header, ...rows] = records.filter((record) => !isBlank(record));
+  const [header, ...rows] = records;
   const columns = header?.cells.length ?? 0;
   return {
     parsed: true,
@@ -160,11 +186,10 @@ export function readCsvHeaders(text: string): CsvHeaderResult {
   if (!records) {
     return { ok: false, message: 'Nie można odczytać pliku CSV: niedomknięty cudzysłów.' };
   }
-  const nonBlank = records.filter((record) => !isBlank(record));
-  if (nonBlank.length === 0) {
+  if (records.length === 0) {
     return { ok: false, message: 'Plik CSV jest pusty.' };
   }
-  const headers = nonBlank[0].cells;
+  const headers = records[0].cells;
   if (headers.every((header) => header === '')) {
     return { ok: false, message: 'Plik CSV nie zawiera nagłówków kolumn.' };
   }
@@ -178,11 +203,14 @@ export function readCsvHeaders(text: string): CsvHeaderResult {
   );
   return {
     ok: true,
-    preview: { delimiter, headers, dataRows: nonBlank.length - 1, duplicateIndexes },
+    preview: { delimiter, headers, dataRows: records.length - 1, duplicateIndexes },
   };
 }
 
-/** Reads a File as UTF-8 text; rejects files that are not valid UTF-8. */
+/**
+ * Reads a File as UTF-8 text; returns null for files that are not valid UTF-8 and throws
+ * when the file cannot be read (e.g. it was moved or changed on disk).
+ */
 export async function readFileAsUtf8(file: File): Promise<string | null> {
   const buffer = await file.arrayBuffer();
   try {

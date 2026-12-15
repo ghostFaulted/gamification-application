@@ -191,3 +191,144 @@ describe('ImportActivityResultsDialog (SCRUM-148)', () => {
     );
   });
 });
+
+describe('ImportActivityResultsDialog CodeRabbit review fixes', () => {
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (reason: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  function fileWithRead(content: string, name: string, read: Promise<ArrayBuffer>) {
+    const file = new File([content], name, { type: 'text/csv' });
+    Object.defineProperty(file, 'arrayBuffer', { value: () => read });
+    return file;
+  }
+
+  function select(file: File) {
+    fireEvent.change(screen.getByLabelText('Plik CSV z wynikami'), { target: { files: [file] } });
+  }
+
+  it('shows a file error when the file cannot be read and hides the previous preview', async () => {
+    renderDialog();
+    await chooseFile('login,wynik\ns1,5\n', 'pierwszy.csv');
+    await screen.findByText(/plik „pierwszy.csv”/);
+
+    const failed = deferred<ArrayBuffer>();
+    select(fileWithRead('login,wynik\n', 'drugi.csv', failed.promise));
+    failed.reject(new DOMException('read failed', 'NotReadableError'));
+
+    expect(
+      await screen.findByText('Nie udało się odczytać pliku. Wybierz plik ponownie.'),
+    ).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Wykryte nagłówki' })).toBeNull();
+    expect(screen.queryByLabelText('Kolumna studenta')).toBeNull();
+  });
+
+  it('hides the previous file and disables import while the new file is being read', async () => {
+    const { fetchMock } = renderDialog();
+    await chooseFile('login,wynik\ns1,5\n', 'pierwszy.csv');
+    await screen.findByText(/plik „pierwszy.csv”/);
+    fireEvent.change(screen.getByLabelText('Kolumna wyniku'), { target: { value: '1' } });
+
+    const pending = deferred<ArrayBuffer>();
+    select(fileWithRead('E-mail;Punkty\ns2@x;5\n', 'drugi.csv', pending.promise));
+
+    expect(await screen.findByText('Wczytywanie pliku…')).toBeTruthy();
+    expect(screen.queryByText(/plik „pierwszy.csv”/)).toBeNull();
+    expect(screen.queryByLabelText('Kolumna studenta')).toBeNull();
+    const confirm = screen.getByRole('button', { name: 'Importuj' }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(confirm);
+    expect(fetchMock.mock.calls.some(([url]) => url === IMPORT_URL)).toBe(false);
+
+    pending.resolve(await new Blob(['E-mail;Punkty\ns2@x;5\n']).arrayBuffer());
+    await screen.findByText(/plik „drugi.csv”/);
+    expect(screen.queryByText('Wczytywanie pliku…')).toBeNull();
+    expect((screen.getByRole('button', { name: 'Importuj' }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+  });
+
+  it('ignores a stale read that finishes after a newer selection', async () => {
+    renderDialog();
+    const slow = deferred<ArrayBuffer>();
+    select(fileWithRead('login,wynik\ns1,5\n', 'wolny.csv', slow.promise));
+    await screen.findByText('Wczytywanie pliku…');
+
+    await chooseFile('E-mail;Punkty;Uwagi\ns2@x;5;ok\n', 'szybki.csv');
+    await screen.findByText(/plik „szybki.csv”/);
+
+    slow.resolve(await new Blob(['login,wynik\ns1,5\n']).arrayBuffer());
+    await waitFor(() => expect(screen.queryByText(/plik „wolny.csv”/)).toBeNull());
+    expect(screen.getByText(/plik „szybki.csv”/)).toBeTruthy();
+    expect((screen.getByLabelText('Kolumna studenta') as HTMLSelectElement).value).toBe('0');
+    expect((screen.getByLabelText('E-mail') as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('treats Escape on the report like "Zamknij"', async () => {
+    const { onImported, onCancel } = renderDialog();
+    await chooseFile('login,wynik\ns1,5\n');
+    await screen.findByLabelText('Kolumna studenta');
+    fireEvent.change(screen.getByLabelText('Kolumna wyniku'), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Importuj' }));
+    await screen.findByRole('heading', { name: 'Raport importu wyników' });
+
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+    expect(onImported).toHaveBeenCalledWith(report);
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('treats a backdrop click on the report like "Zamknij"', async () => {
+    const { onImported, onCancel } = renderDialog();
+    await chooseFile('login,wynik\ns1,5\n');
+    await screen.findByLabelText('Kolumna studenta');
+    fireEvent.change(screen.getByLabelText('Kolumna wyniku'), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Importuj' }));
+    await screen.findByRole('heading', { name: 'Raport importu wyników' });
+
+    fireEvent.click(screen.getByRole('dialog'));
+    expect(onImported).toHaveBeenCalledWith(report);
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('still cancels on Escape before an import', async () => {
+    const { onImported, onCancel } = renderDialog();
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onImported).not.toHaveBeenCalled();
+  });
+
+  it('disables unnamed and too long headers in both column selects', async () => {
+    renderDialog();
+    const long = 'x'.repeat(201);
+    await chooseFile(`login,,${long},wynik\ns1,a,b,5\n`);
+    const student = (await screen.findByLabelText('Kolumna studenta')) as HTMLSelectElement;
+    const result = screen.getByLabelText('Kolumna wyniku') as HTMLSelectElement;
+
+    for (const select of [student, result]) {
+      const options = within(select).getAllByRole('option') as HTMLOptionElement[];
+      expect(options.map((o) => o.disabled)).toEqual([false, false, true, true, false]);
+    }
+    expect(within(student).getByText('(kolumna 2 bez nazwy) (niepoprawny nagłówek)')).toBeTruthy();
+  });
+
+  it('does not send a selected header that the backend would reject', async () => {
+    const { fetchMock } = renderDialog();
+    await chooseFile('login,,wynik\ns1,a,5\n');
+    await screen.findByLabelText('Kolumna studenta');
+    fireEvent.change(screen.getByLabelText('Kolumna wyniku'), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Importuj' }));
+
+    expect(
+      await screen.findByText(
+        'Kolumna wyniku nie ma poprawnego nagłówka (pusty lub dłuższy niż 200 znaków). Popraw nagłówek w pliku.',
+      ),
+    ).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([url]) => url === IMPORT_URL)).toBe(false);
+  });
+});

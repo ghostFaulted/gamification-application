@@ -67,3 +67,69 @@ describe('detectDelimiter consistency with the backend (CodeRabbit review of SCR
     expect(detectDelimiter('login,"a;b"\n')).toBe(',');
   });
 });
+
+describe('csv-parse quote rules and empty records (CodeRabbit review of SCRUM-148)', () => {
+  it('rejects a quote inside an unquoted field for that delimiter', () => {
+    // Backend: comma -> INVALID_OPENING_QUOTE, semicolon parses.
+    expect(detectDelimiter('login;wynik\ns1;"a,b"\n')).toBe(';');
+    expect(readCsvHeaders('login;wynik\ns1;"a,b"\n')).toMatchObject({
+      ok: true,
+      preview: { delimiter: ';', headers: ['login', 'wynik'], dataRows: 1 },
+    });
+  });
+
+  it('treats a file invalid for both delimiters as malformed, like the backend', () => {
+    for (const text of [
+      'login,wynik\ns"1,5\n',
+      'login,wynik\n"s1"x,5\n',
+      'login;wynik\n"a"b;1\n',
+      'a,b;c"\n1,2;3\n',
+    ]) {
+      expect(readCsvHeaders(text)).toEqual({
+        ok: false,
+        message: 'Nie można odczytać pliku CSV: niedomknięty cudzysłów.',
+      });
+    }
+  });
+
+  it('accepts spaces after a closing quote and escaped quotes', () => {
+    expect(readCsvHeaders('login,wynik\n"s1" ,5\n')).toMatchObject({
+      ok: true,
+      preview: { delimiter: ',', dataRows: 1 },
+    });
+    expect(readCsvHeaders('"a""b",c\n1,2\n')).toMatchObject({
+      ok: true,
+      preview: { headers: ['a"b', 'c'], dataRows: 1 },
+    });
+  });
+
+  it('keeps delimiter-only records as the header or as data rows', () => {
+    expect(readCsvHeaders(';;\ns1;5\n')).toEqual({
+      ok: false,
+      message: 'Plik CSV nie zawiera nagłówków kolumn.',
+    });
+    expect(readCsvHeaders('login;wynik\n;;\ns1;5\n')).toMatchObject({
+      ok: true,
+      preview: { delimiter: ';', headers: ['login', 'wynik'], dataRows: 2 },
+    });
+    expect(readCsvHeaders('login,wynik\n , \ns1,5\n')).toMatchObject({
+      ok: true,
+      preview: { headers: ['login', 'wynik'], dataRows: 2 },
+    });
+  });
+
+  it('keeps a quoted empty record and still skips empty and whitespace-only lines', () => {
+    expect(readCsvHeaders('""\nlogin,wynik\ns1,5\n')).toEqual({
+      ok: false,
+      message: 'Plik CSV nie zawiera nagłówków kolumn.',
+    });
+    expect(readCsvHeaders('login,wynik\n""\ns1,5\n')).toMatchObject({
+      ok: true,
+      preview: { dataRows: 2 },
+    });
+    expect(readCsvHeaders('\nlogin,wynik\n\t\n   \ns1,5\n\n')).toMatchObject({
+      ok: true,
+      preview: { headers: ['login', 'wynik'], dataRows: 1 },
+    });
+  });
+});

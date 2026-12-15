@@ -777,12 +777,20 @@ describe('GroupActivitiesPanel import of activity results (SCRUM-148)', () => {
       invalid: 0,
       errors: [],
     };
-    const fetchMock = await renderPanel(
-      routes([points], [template], {
+    const fetchMock = await renderPanel({
+      ...routes([points], [template], {
         'POST /api/groups/g1/activities/a1/import': [() => jsonResponse(200, report)],
       }),
-    );
+      ['GET ' + ACTIVITIES_URL]: [
+        () => jsonResponse(200, [points]),
+        () => jsonResponse(200, [{ ...points, awardCount: 2 }]),
+      ],
+    });
     await screen.findByRole('button', { name: 'Importuj wyniki aktywności Kolokwium 1 z CSV' });
+    const rowCount = () =>
+      screen.getByText('Kolokwium 1').closest('tr')?.querySelector('.activities__count')
+        ?.textContent;
+    expect(rowCount()).toBe('0');
     fireEvent.click(
       screen.getByRole('button', { name: 'Importuj wyniki aktywności Kolokwium 1 z CSV' }),
     );
@@ -807,6 +815,7 @@ describe('GroupActivitiesPanel import of activity results (SCRUM-148)', () => {
       ),
     ).toBeTruthy();
     await waitFor(() => expect(calls(fetchMock, 'GET', ACTIVITIES_URL)).toHaveLength(2));
+    await waitFor(() => expect(rowCount()).toBe('2'));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

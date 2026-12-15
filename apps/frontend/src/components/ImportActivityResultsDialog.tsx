@@ -1,4 +1,4 @@
-import { useId, useState, type ChangeEvent } from 'react';
+import { useId, useRef, useState, type ChangeEvent } from 'react';
 import type {
   ActivityImportReport,
   ActivityStudentIdentifier,
@@ -29,8 +29,17 @@ export interface ImportActivityResultsDialogProps {
 
 type FileState =
   | { status: 'none' }
+  | { status: 'reading' }
   | { status: 'error'; message: string }
   | { status: 'ready'; file: File; preview: CsvHeaderPreview };
+
+/** Same limit as the backend mapping validation (MAX_IMPORT_COLUMN_NAME_LENGTH). */
+const MAX_COLUMN_NAME_LENGTH = 200;
+
+/** The backend mapping accepts only non-empty header names of at most 200 characters. */
+function isMappableHeader(header: string): boolean {
+  return header.trim() !== '' && header.length <= MAX_COLUMN_NAME_LENGTH;
+}
 
 const IDENTIFIER_LABELS: Record<ActivityStudentIdentifier, string> = {
   login: 'Login',
@@ -46,7 +55,10 @@ function guessStudentColumn(preview: CsvHeaderPreview): {
   const duplicates = new Set(preview.duplicateIndexes);
   // A duplicated header cannot be mapped (the options are disabled, the backend rejects it).
   const findUnique = (matches: (name: string) => boolean) =>
-    names.findIndex((name, index) => !duplicates.has(index) && matches(name));
+    names.findIndex(
+      (name, index) =>
+        !duplicates.has(index) && isMappableHeader(preview.headers[index]) && matches(name),
+    );
   const login = findUnique((name) => name === 'login');
   if (login >= 0) return { index: String(login), identifier: 'login' };
   const email = findUnique((name) => ['e-mail', 'email', 'mail'].includes(name));
@@ -78,14 +90,19 @@ export function ImportActivityResultsDialog({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [report, setReport] = useState<ActivityImportReport | null>(null);
+  // Identifies the latest file selection, so a slower earlier read cannot overwrite its state.
+  const selectionRef = useRef(0);
 
   async function selectFile(file: File | undefined) {
+    const selection = ++selectionRef.current;
+    const isCurrent = () => selection === selectionRef.current;
     setSubmitError(null);
     setFieldErrors({});
     setStudentColumn('');
     setResultColumn('');
+    // The previously selected file must not stay available while the new one is checked or read.
+    setFileState({ status: 'none' });
     if (!file) {
-      setFileState({ status: 'none' });
       return;
     }
     if (!file.name.toLowerCase().endsWith('.csv')) {
@@ -96,7 +113,20 @@ export function ImportActivityResultsDialog({
       setFileState({ status: 'error', message: 'Plik CSV jest za duży (maksymalnie 5 MB).' });
       return;
     }
-    const text = await readFileAsUtf8(file);
+    setFileState({ status: 'reading' });
+    let text: string | null;
+    try {
+      text = await readFileAsUtf8(file);
+    } catch {
+      if (isCurrent()) {
+        setFileState({
+          status: 'error',
+          message: 'Nie udało się odczytać pliku. Wybierz plik ponownie.',
+        });
+      }
+      return;
+    }
+    if (!isCurrent()) return;
     if (text === null) {
       setFileState({
         status: 'error',
@@ -134,6 +164,7 @@ export function ImportActivityResultsDialog({
       onImported(report);
       return;
     }
+    if (fileState.status === 'reading') return;
     if (fileState.status !== 'ready') {
       setFileState({ status: 'error', message: 'Wybierz plik CSV.' });
       return;
@@ -151,6 +182,15 @@ export function ImportActivityResultsDialog({
       }
       if (duplicated.has(resultColumn)) {
         errors.result = 'Nagłówek kolumny wyniku powtarza się w pliku. Wybierz inną kolumnę.';
+      }
+      const { headers } = fileState.preview;
+      if (studentColumn !== '' && !isMappableHeader(headers[Number(studentColumn)])) {
+        errors.student =
+          'Kolumna studenta nie ma poprawnego nagłówka (pusty lub dłuższy niż 200 znaków). Popraw nagłówek w pliku.';
+      }
+      if (resultColumn !== '' && !isMappableHeader(headers[Number(resultColumn)])) {
+        errors.result =
+          'Kolumna wyniku nie ma poprawnego nagłówka (pusty lub dłuższy niż 200 znaków). Popraw nagłówek w pliku.';
       }
     }
     setFieldErrors(errors);
@@ -175,13 +215,22 @@ export function ImportActivityResultsDialog({
 
   const preview = fileState.status === 'ready' ? fileState.preview : null;
   const duplicates = new Set(preview?.duplicateIndexes ?? []);
+  const reading = fileState.status === 'reading';
+
+  function isSelectable(index: number) {
+    return !duplicates.has(index) && !!preview && isMappableHeader(preview.headers[index]);
+  }
 
   function columnOptions() {
     if (!preview) return null;
     return preview.headers.map((_, index) => (
-      <option key={index} value={String(index)} disabled={duplicates.has(index)}>
+      <option key={index} value={String(index)} disabled={!isSelectable(index)}>
         {columnLabel(preview, index)}
-        {duplicates.has(index) ? ' (powtórzony nagłówek)' : ''}
+        {duplicates.has(index)
+          ? ' (powtórzony nagłówek)'
+          : !isMappableHeader(preview.headers[index])
+            ? ' (niepoprawny nagłówek)'
+            : ''}
       </option>
     ));
   }
@@ -192,9 +241,11 @@ export function ImportActivityResultsDialog({
       title={report ? 'Raport importu wyników' : `Import wyników: ${activity.name}`}
       confirmLabel={report ? 'Zamknij' : 'Importuj'}
       confirmLoading={submitting}
+      confirmDisabled={reading}
       hideCancel={report !== null}
       className="activity-import"
-      onCancel={onCancel}
+      // Closing the report (Escape, backdrop) must behave like "Zamknij": the import already happened.
+      onCancel={() => (report ? onImported(report) : onCancel())}
       onConfirm={() => void submit()}
     >
       {report ? (
@@ -221,6 +272,11 @@ export function ImportActivityResultsDialog({
             <span className="ui-input__message">
               Pierwszy wiersz pliku to nagłówki kolumn. Separator: przecinek lub średnik.
             </span>
+            {reading && (
+              <span className="ui-input__message" role="status">
+                Wczytywanie pliku…
+              </span>
+            )}
             {fileState.status === 'error' && (
               <span
                 id={`${ids}-file-error`}
