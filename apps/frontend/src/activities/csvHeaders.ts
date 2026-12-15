@@ -13,9 +13,6 @@ export interface CsvHeaderPreview {
 export type CsvHeaderResult =
   { ok: true; preview: CsvHeaderPreview } | { ok: false; message: string };
 
-/** Same limit as the backend upload (MAX_CSV_SIZE_BYTES). */
-export const MAX_CSV_SIZE_BYTES = 5 * 1024 * 1024;
-
 /** Case-, whitespace- and Unicode-form-insensitive header name, like the backend. */
 export function normalizeHeader(header: string): string {
   return header.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -57,7 +54,8 @@ function splitRecords(text: string, delimiter: CsvDelimiter): Record[] | null {
   let i = 0;
 
   const endField = () => {
-    cells.push(field.trim());
+    // Like csv-parse with trim: unquoted fields are trimmed, quoted fields keep their spaces.
+    cells.push(wasQuoting ? field : field.trim());
     field = '';
     wasQuoting = false;
   };
@@ -193,12 +191,20 @@ export function readCsvHeaders(text: string): CsvHeaderResult {
   const delimiter = detectDelimiter(content);
   const records = splitRecords(content, delimiter);
   if (!records) {
-    return { ok: false, message: 'Nie można odczytać pliku CSV: niedomknięty cudzysłów.' };
+    return { ok: false, message: 'Nie można odczytać pliku CSV: błędne użycie cudzysłowu.' };
   }
   if (records.length === 0) {
     return { ok: false, message: 'Plik CSV jest pusty.' };
   }
-  const headers = records[0].cells;
+  if (records.some((record) => record.cells.some((cell) => /[\r\n]/.test(cell)))) {
+    // Same check and outcome as the backend ("CSV values must not contain line breaks").
+    return {
+      ok: false,
+      message: 'Wartości w pliku CSV nie mogą zawierać znaków nowej linii.',
+    };
+  }
+  // The backend trims header names when matching columns, quoted ones included.
+  const headers = records[0].cells.map((header) => header.trim());
   if (headers.every((header) => header === '')) {
     return { ok: false, message: 'Plik CSV nie zawiera nagłówków kolumn.' };
   }

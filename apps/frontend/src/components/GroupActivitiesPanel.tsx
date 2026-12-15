@@ -209,19 +209,19 @@ export function GroupActivitiesPanel({
     const activity = importTarget;
     setImportTarget(null);
     if (!activity) return;
-    // New awards change awardCount (and the reward type lock), so reload the list.
+    // New awards change awardCount (and the reward type lock), so reload the list; the page
+    // also reloads the students' pointsTotal, as after changes in the grading dialog.
     if (report.awarded > 0) {
-      listVersion.current += 1;
-      void reload();
+      handleAwardsChanged();
     }
     setToast({
       type: 'success',
       message:
         'Zaimportowano wyniki aktywności „' +
         activity.name +
-        '”: przyznano ' +
+        '”: przyznano: ' +
         report.awarded +
-        ', już miało nagrodę ' +
+        ', już miało nagrodę: ' +
         report.alreadyAwarded +
         '.',
     });

@@ -395,7 +395,7 @@ describe('importActivityResults (SCRUM-148)', () => {
   });
 });
 
-describe('activity import review fixes', () => {
+describe('activity import error messages for field count and reward type conflict', () => {
   it('translates the field count reason and the reward type conflict', () => {
     expect(translateActivityImportReason('Row has 3 fields, expected 2')).toBe(
       'Liczba pól w wierszu: 3, w nagłówku: 2 – sprawdź separator i cudzysłowy',

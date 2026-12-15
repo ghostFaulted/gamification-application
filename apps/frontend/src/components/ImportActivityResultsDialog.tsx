@@ -10,8 +10,9 @@ import {
   translateActivityImportReason,
 } from '../api/activities';
 import { activityRewardLabel } from '../activities/activityForm';
+import { MAX_CSV_SIZE_BYTES } from '../api/users';
 import {
-  MAX_CSV_SIZE_BYTES,
+  normalizeHeader,
   readCsvHeaders,
   readFileAsUtf8,
   type CsvHeaderPreview,
@@ -51,7 +52,7 @@ function guessStudentColumn(preview: CsvHeaderPreview): {
   index: string;
   identifier: ActivityStudentIdentifier;
 } {
-  const names = preview.headers.map((header) => header.trim().toLowerCase());
+  const names = preview.headers.map(normalizeHeader);
   const duplicates = new Set(preview.duplicateIndexes);
   // A duplicated header cannot be mapped (the options are disabled, the backend rejects it).
   const findUnique = (matches: (name: string) => boolean) =>
@@ -322,6 +323,7 @@ export function ImportActivityResultsDialog({
                     disabled={submitting}
                     required
                     aria-invalid={Boolean(fieldErrors.student)}
+                    aria-describedby={fieldErrors.student ? `${ids}-student-error` : undefined}
                     onChange={(event) => {
                       setStudentColumn(event.target.value);
                       setFieldErrors((prev) => ({ ...prev, student: undefined }));
@@ -332,7 +334,11 @@ export function ImportActivityResultsDialog({
                   </select>
                 </div>
                 {fieldErrors.student && (
-                  <span className="ui-input__message ui-input__message--error">
+                  <span
+                    id={`${ids}-student-error`}
+                    className="ui-input__message ui-input__message--error"
+                    role="alert"
+                  >
                     {fieldErrors.student}
                   </span>
                 )}
@@ -373,6 +379,11 @@ export function ImportActivityResultsDialog({
                     disabled={submitting}
                     required
                     aria-invalid={Boolean(fieldErrors.result)}
+                    aria-describedby={
+                      fieldErrors.result
+                        ? `${ids}-result-hint ${ids}-result-error`
+                        : `${ids}-result-hint`
+                    }
                     onChange={(event) => {
                       setResultColumn(event.target.value);
                       setFieldErrors((prev) => ({ ...prev, result: undefined }));
@@ -382,8 +393,17 @@ export function ImportActivityResultsDialog({
                     {columnOptions()}
                   </select>
                 </div>
+                <span className="ui-input__message" id={`${ids}-result-hint`}>
+                  {activity.rewardType === 'badge'
+                    ? 'Odznaka: 1, tak, yes, true, x, +, zal lub ok przyznaje odznakę; puste, -, 0, nie lub false pomija wiersz.'
+                    : 'Punkty: liczba z przecinkiem lub kropką, maks. 2 miejsca po przecinku; puste, - lub -0 pomija wiersz.'}
+                </span>
                 {fieldErrors.result && (
-                  <span className="ui-input__message ui-input__message--error">
+                  <span
+                    id={`${ids}-result-error`}
+                    className="ui-input__message ui-input__message--error"
+                    role="alert"
+                  >
                     {fieldErrors.result}
                   </span>
                 )}

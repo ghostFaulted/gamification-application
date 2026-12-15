@@ -3,7 +3,7 @@ import type { ActivityImportReport, GroupActivityDto } from '@gamification/share
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ImportActivityResultsDialog } from './ImportActivityResultsDialog';
-import { jsonResponse, mockApi } from '../test/api';
+import { jsonResponse, mockApi, type ApiHandler } from '../test/api';
 import { polyfillDialog } from '../test/dialog';
 
 const activity: GroupActivityDto = {
@@ -33,7 +33,7 @@ const report: ActivityImportReport = {
   errors: [{ row: 5, value: 's3', reason: 'Result is not a number of points' }],
 };
 
-function renderDialog(handler = () => jsonResponse(200, report)) {
+function renderDialog(handler: ApiHandler = () => jsonResponse(200, report)) {
   const fetchMock = mockApi({ ['POST ' + IMPORT_URL]: [handler] });
   const onImported = vi.fn();
   const onCancel = vi.fn();
@@ -192,7 +192,7 @@ describe('ImportActivityResultsDialog (SCRUM-148)', () => {
   });
 });
 
-describe('ImportActivityResultsDialog CodeRabbit review fixes', () => {
+describe('ImportActivityResultsDialog file reading, report dismissal and column constraints', () => {
   function deferred<T>() {
     let resolve!: (value: T) => void;
     let reject!: (reason: unknown) => void;
@@ -330,5 +330,92 @@ describe('ImportActivityResultsDialog CodeRabbit review fixes', () => {
       ),
     ).toBeTruthy();
     expect(fetchMock.mock.calls.some(([url]) => url === IMPORT_URL)).toBe(false);
+  });
+});
+
+describe('ImportActivityResultsDialog accessibility, double submit and server errors (review of SCRUM-148)', () => {
+  it('links select errors to the select with aria-describedby and role="alert"', async () => {
+    renderDialog();
+    await chooseFile('kol1,kol2\na,b\n');
+    await screen.findByLabelText('Kolumna studenta');
+    fireEvent.click(screen.getByRole('button', { name: 'Importuj' }));
+
+    const studentError = await screen.findByText('Wybierz kolumnę studenta.');
+    expect(studentError.getAttribute('role')).toBe('alert');
+    expect(screen.getByLabelText('Kolumna studenta').getAttribute('aria-describedby')).toBe(
+      studentError.id,
+    );
+    const resultError = screen.getByText('Wybierz kolumnę wyniku.');
+    expect(resultError.getAttribute('role')).toBe('alert');
+    expect(
+      screen.getByLabelText('Kolumna wyniku').getAttribute('aria-describedby')?.split(' '),
+    ).toContain(resultError.id);
+  });
+
+  it('shows a result format hint matching the reward type', async () => {
+    renderDialog();
+    await chooseFile('login,wynik\ns1,5\n');
+    await screen.findByLabelText('Kolumna wyniku');
+    expect(screen.getByText(/Punkty: liczba z przecinkiem lub kropką/)).toBeTruthy();
+    expect(screen.getByLabelText('Kolumna wyniku').getAttribute('aria-describedby')).toMatch(
+      /-result-hint$/,
+    );
+    cleanup();
+
+    render(
+      <ImportActivityResultsDialog
+        groupId="g1"
+        activity={{ ...activity, rewardType: 'badge', points: null, badgeName: 'Aktywny' }}
+        onCancel={vi.fn()}
+        onImported={vi.fn()}
+      />,
+    );
+    await chooseFile('login,wynik\ns1,tak\n');
+    await screen.findByLabelText('Kolumna wyniku');
+    expect(screen.getByText(/Odznaka: 1, tak, yes, true, x, \+, zal lub ok/)).toBeTruthy();
+  });
+
+  it('sends only one request when "Importuj" is clicked twice', async () => {
+    let resolveResponse!: (response: Response) => void;
+    const { fetchMock } = renderDialog(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveResponse = resolve;
+        }),
+    );
+    await chooseFile('login,wynik\ns1,5\n');
+    await screen.findByLabelText('Kolumna studenta');
+    fireEvent.change(screen.getByLabelText('Kolumna wyniku'), { target: { value: '1' } });
+    const button = screen.getByRole('button', { name: 'Importuj' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole('button', { name: /Importuj/ }));
+
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.filter(([url]) => url === IMPORT_URL)).toHaveLength(1),
+    );
+    resolveResponse(jsonResponse(200, report));
+    await screen.findByRole('heading', { name: 'Raport importu wyników' });
+    expect(fetchMock.mock.calls.filter(([url]) => url === IMPORT_URL)).toHaveLength(1);
+  });
+
+  it('shows a Polish error for a 400 response and keeps the form', async () => {
+    renderDialog(() =>
+      jsonResponse(400, {
+        message: 'studentColumn "login" matches more than one header of the CSV file',
+        statusCode: 400,
+      }),
+    );
+    await chooseFile('login,wynik\ns1,5\n');
+    await screen.findByLabelText('Kolumna studenta');
+    fireEvent.change(screen.getByLabelText('Kolumna wyniku'), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Importuj' }));
+
+    expect(
+      await screen.findByText(
+        'Wybrana kolumna występuje w pliku więcej niż raz. Zmień nazwy nagłówków w pliku.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByLabelText('Kolumna wyniku')).toBeTruthy();
   });
 });

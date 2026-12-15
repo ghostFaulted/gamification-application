@@ -40,7 +40,7 @@ describe('readCsvHeaders (SCRUM-148)', () => {
   it.each([
     ['', 'Plik CSV jest pusty.'],
     ['\n\n', 'Plik CSV jest pusty.'],
-    ['"a,b\n', 'niedomknięty cudzysłów'],
+    ['"a,b\n', 'błędne użycie cudzysłowu'],
     ['a\0b', 'UTF-8'],
   ])('rejects %j', (text, message) => {
     const result = readCsvHeaders(text);
@@ -87,7 +87,7 @@ describe('csv-parse quote rules and empty records (CodeRabbit review of SCRUM-14
     ]) {
       expect(readCsvHeaders(text)).toEqual({
         ok: false,
-        message: 'Nie można odczytać pliku CSV: niedomknięty cudzysłów.',
+        message: 'Nie można odczytać pliku CSV: błędne użycie cudzysłowu.',
       });
     }
   });
@@ -174,5 +174,36 @@ describe('whitespace other than spaces and tabs (CodeRabbit review of SCRUM-148,
     for (const ws of ['\u00a0', '\u3000']) {
       expect(readCsvHeaders(`login,wynik\n"s1"${ws},5\n`).ok).toBe(false);
     }
+  });
+});
+
+describe('line breaks, quote error message and quoted whitespace (review of SCRUM-148)', () => {
+  it('rejects line breaks inside quoted fields, like the backend', () => {
+    for (const text of [
+      '"log\nin";wynik\ns1;5\n',
+      'login,wynik\ns1,"a\nb"\n',
+      'login,wynik\n"s1\r\nx",5\n',
+    ]) {
+      expect(readCsvHeaders(text)).toEqual({
+        ok: false,
+        message: 'Wartości w pliku CSV nie mogą zawierać znaków nowej linii.',
+      });
+    }
+  });
+
+  it('uses a neutral message for any misuse of quotes', () => {
+    for (const text of ['a"b,c\n', 'login,wynik\n"s1"x,5\n', '"a,b\n']) {
+      expect(readCsvHeaders(text)).toEqual({
+        ok: false,
+        message: 'Nie można odczytać pliku CSV: błędne użycie cudzysłowu.',
+      });
+    }
+  });
+
+  it('trims quoted header names, as the backend does when matching columns', () => {
+    expect(readCsvHeaders('" login ",wynik\ns1,5\n')).toMatchObject({
+      ok: true,
+      preview: { headers: ['login', 'wynik'] },
+    });
   });
 });
