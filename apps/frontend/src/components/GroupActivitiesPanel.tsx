@@ -1,5 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { ActivityTemplateDto, GroupActivityDto } from '@gamification/shared';
+import type {
+  ActivityImportReport,
+  ActivityTemplateDto,
+  GroupActivityDto,
+} from '@gamification/shared';
 import {
   activitiesLoadErrorMessage,
   activitySaveError,
@@ -12,6 +16,7 @@ import { Alert, Button } from './ui';
 import { SpinnerIcon } from './ui/icons';
 import { ActivityForm } from './ActivityForm';
 import { DeleteActivityDialog } from './DeleteActivityDialog';
+import { ImportActivityResultsDialog } from './ImportActivityResultsDialog';
 import './GroupActivitiesPanel.css';
 
 type LoadState =
@@ -44,6 +49,7 @@ export function GroupActivitiesPanel({
   const [form, setForm] = useState<FormState | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<GroupActivityDto | null>(null);
   const [savingTemplateId, setSavingTemplateId] = useState<string | null>(null);
+  const [importTarget, setImportTarget] = useState<GroupActivityDto | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const focusTitleAfterDelete = useRef(false);
@@ -180,6 +186,32 @@ export function GroupActivitiesPanel({
     void reload();
   }
 
+  function closeImport() {
+    setImportTarget(null);
+  }
+
+  function handleImported(report: ActivityImportReport) {
+    const activity = importTarget;
+    setImportTarget(null);
+    if (!activity) return;
+    // New awards change awardCount (and the reward type lock), so reload the list.
+    if (report.awarded > 0) {
+      listVersion.current += 1;
+      void reload();
+    }
+    setToast({
+      type: 'success',
+      message:
+        'Zaimportowano wyniki aktywności „' +
+        activity.name +
+        '”: przyznano ' +
+        report.awarded +
+        ', już miało nagrodę ' +
+        report.alreadyAwarded +
+        '.',
+    });
+  }
+
   const count = state.status === 'ready' ? state.activities.length : null;
 
   return (
@@ -280,6 +312,13 @@ export function GroupActivitiesPanel({
                       </Button>
                       <Button
                         variant="secondary"
+                        aria-label={'Importuj wyniki aktywności ' + activity.name + ' z CSV'}
+                        onClick={() => openDialog(() => setImportTarget(activity))}
+                      >
+                        Importuj wyniki
+                      </Button>
+                      <Button
+                        variant="secondary"
                         aria-label={'Zapisz aktywność ' + activity.name + ' jako szablon'}
                         loading={savingTemplateId === activity.id}
                         disabled={savingTemplateId !== null}
@@ -309,6 +348,15 @@ export function GroupActivitiesPanel({
           activity={form.mode === 'edit' ? form.activity : null}
           onCancel={() => setForm(null)}
           onSaved={handleSaved}
+        />
+      )}
+
+      {importTarget && (
+        <ImportActivityResultsDialog
+          groupId={groupId}
+          activity={importTarget}
+          onCancel={closeImport}
+          onImported={handleImported}
         />
       )}
 

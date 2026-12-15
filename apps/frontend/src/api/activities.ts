@@ -1,4 +1,6 @@
 import type {
+  ActivityImportMappingFields,
+  ActivityImportReport,
   ActivityTemplateDto,
   CreateActivityTemplateRequest,
   CreateGroupActivityFromTemplateRequest,
@@ -252,4 +254,92 @@ export function activitiesLoadErrorMessage(error: unknown): string {
     if (error.status === 404) return 'Grupa nie istnieje lub została usunięta.';
   }
   return userFacingApiError(error, 'Nie udało się pobrać listy aktywności. Spróbuj ponownie.');
+}
+
+/**
+ * Sends a CSV with the column mapping to POST /api/groups/:id/activities/:activityId/import
+ * (SCRUM-147) and returns the import report.
+ */
+export function importActivityResults(
+  groupId: string,
+  activityId: string,
+  file: File,
+  mapping: ActivityImportMappingFields,
+): Promise<ActivityImportReport> {
+  const body = new FormData();
+  body.append('file', file);
+  body.append('studentColumn', mapping.studentColumn);
+  body.append('studentIdentifier', mapping.studentIdentifier);
+  body.append('resultColumn', mapping.resultColumn);
+  return apiFetch<ActivityImportReport>(
+    `${groupActivitiesPath(groupId)}/${encodeURIComponent(activityId)}/import`,
+    { method: 'POST', body },
+  );
+}
+
+/** Polish message for a failed activity results import. */
+export function activityImportErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 0 || error.status === 401) return error.message;
+    if (error.status === 403) {
+      return 'Nie masz uprawnień do importowania wyników w tej grupie.';
+    }
+    if (error.status === 404) {
+      return 'Aktywność lub grupa nie istnieje albo została usunięta. Odśwież listę.';
+    }
+    if (error.status === 413) return 'Plik CSV jest za duży (maksymalnie 5 MB).';
+    if (error.status === 400) {
+      const message = error.message;
+      if (/studentColumn and resultColumn must be different/.test(message)) {
+        return 'Kolumna studenta i kolumna wyniku muszą być różne.';
+      }
+      if (/matches more than one header/.test(message)) {
+        return 'Wybrana kolumna występuje w pliku więcej niż raz. Zmień nazwy nagłówków w pliku.';
+      }
+      if (/is not a header/.test(message)) {
+        return 'Wybrana kolumna nie występuje w pliku. Wybierz plik ponownie.';
+      }
+      if (/studentIdentifier|studentColumn is required|resultColumn is required/.test(message)) {
+        return 'Wybierz kolumnę studenta, sposób identyfikacji i kolumnę wyniku.';
+      }
+      if (/extension|MIME/i.test(message)) return 'Dozwolone są tylko pliki .csv.';
+      if (/too large|maximum allowed size/i.test(message)) {
+        return 'Plik CSV jest za duży (maksymalnie 5 MB).';
+      }
+      if (/UTF-8|Invalid file content/.test(message)) {
+        return 'Plik nie jest poprawnym plikiem CSV w kodowaniu UTF-8.';
+      }
+      if (/empty/i.test(message)) return 'Plik CSV jest pusty.';
+      if (/line breaks/.test(message))
+        return 'Wartości w pliku CSV nie mogą zawierać znaków nowej linii.';
+      if (/Malformed/i.test(message)) return 'Nie można odczytać pliku CSV. Sprawdź jego format.';
+      if (/required/i.test(message)) return 'Wybierz plik CSV.';
+    }
+  }
+  return 'Nie udało się zaimportować wyników. Spróbuj ponownie.';
+}
+
+const IMPORT_REASON_TRANSLATIONS: ReadonlyArray<[RegExp, string]> = [
+  [/^Login is empty$/, 'Brak loginu'],
+  [/^E-mail is empty$/, 'Brak adresu e-mail'],
+  [/^E-mail is not a valid address$/, 'Nieprawidłowy adres e-mail'],
+  [/^Login exceeds \d+ characters$/, 'Login jest za długi'],
+  [/^Login contains invalid characters$/, 'Login zawiera niedozwolone znaki'],
+  [/^Result is negative$/, 'Ujemny wynik'],
+  [/^Result is not a number of points$/, 'Wynik nie jest liczbą punktów'],
+  [/^Result has more than 2 decimal places$/, 'Wynik ma więcej niż 2 miejsca po przecinku'],
+  [/^Result exceeds /, 'Wynik jest za duży'],
+];
+
+/** Polish text for a row error reason from the import report. */
+export function translateActivityImportReason(reason: string): string {
+  for (const [pattern, polish] of IMPORT_REASON_TRANSLATIONS) {
+    if (pattern.test(reason)) return polish;
+  }
+  const unknownBadge = /^Unknown badge result "(.*)"$/.exec(reason);
+  if (unknownBadge) return `Nierozpoznany wynik odznaki „${unknownBadge[1]}”`;
+  const duplicate = /^Duplicate student in file \(first in row (\d+)\)$/.exec(reason);
+  if (duplicate)
+    return `Student występuje w pliku ponownie (pierwszy raz w wierszu ${duplicate[1]})`;
+  return reason;
 }

@@ -13,7 +13,10 @@ import {
   deleteActivityTemplate,
   deleteGroupActivity,
   fetchActivityTemplates,
+  activityImportErrorMessage,
   fetchGroupActivities,
+  importActivityResults,
+  translateActivityImportReason,
   REWARD_TYPE_LOCKED_MESSAGE,
   saveActivityAsTemplate,
   updateActivityTemplate,
@@ -323,6 +326,66 @@ describe('deleteActivityErrorMessage / activitiesLoadErrorMessage', () => {
     );
     expect(activitiesLoadErrorMessage(new ApiError(503, 'Service Unavailable'))).toBe(
       'Nie udało się pobrać listy aktywności. Spróbuj ponownie.',
+    );
+  });
+});
+
+describe('importActivityResults (SCRUM-148)', () => {
+  it('posts multipart form data with the file and the column mapping', async () => {
+    const report = {
+      activityId: 'a1',
+      awarded: 0,
+      awardedLogins: [],
+      alreadyAwarded: 0,
+      alreadyAwardedLogins: [],
+      notInGroupLogins: [],
+      skipped: 0,
+      invalid: 0,
+      errors: [],
+    };
+    const fetchMock = mockApi({
+      'POST /api/groups/g1/activities/a%2F1/import': [() => jsonResponse(200, report)],
+    });
+    const file = new File(['login,wynik\n'], 'wyniki.csv', { type: 'text/csv' });
+
+    await expect(
+      importActivityResults('g1', 'a/1', file, {
+        studentColumn: 'login',
+        studentIdentifier: 'login',
+        resultColumn: 'wynik',
+      }),
+    ).resolves.toEqual(report);
+
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    const body = init.body as FormData;
+    expect(body).toBeInstanceOf(FormData);
+    expect((body.get('file') as File).name).toBe('wyniki.csv');
+    expect(body.get('studentColumn')).toBe('login');
+    expect(body.get('studentIdentifier')).toBe('login');
+    expect(body.get('resultColumn')).toBe('wynik');
+    expect(new Headers(init.headers).has('Content-Type')).toBe(false);
+  });
+
+  it('translates import errors and row reasons to Polish', () => {
+    expect(activityImportErrorMessage(new ApiError(413, 'File too large'))).toBe(
+      'Plik CSV jest za duży (maksymalnie 5 MB).',
+    );
+    expect(
+      activityImportErrorMessage(
+        new ApiError(400, 'resultColumn "ocena" is not a header of the CSV file'),
+      ),
+    ).toBe('Wybrana kolumna nie występuje w pliku. Wybierz plik ponownie.');
+    expect(activityImportErrorMessage(new ApiError(403, 'Forbidden'))).toBe(
+      'Nie masz uprawnień do importowania wyników w tej grupie.',
+    );
+    expect(translateActivityImportReason('E-mail is not a valid address')).toBe(
+      'Nieprawidłowy adres e-mail',
+    );
+    expect(translateActivityImportReason('Unknown badge result "może"')).toBe(
+      'Nierozpoznany wynik odznaki „może”',
+    );
+    expect(translateActivityImportReason('Duplicate student in file (first in row 3)')).toBe(
+      'Student występuje w pliku ponownie (pierwszy raz w wierszu 3)',
     );
   });
 });

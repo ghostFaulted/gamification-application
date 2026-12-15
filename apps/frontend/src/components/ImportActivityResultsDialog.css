@@ -1,0 +1,101 @@
+.activity-import__fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.activity-import__activity {
+  margin: 0;
+}
+
+.activity-import__preview {
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.activity-import__preview-title {
+  margin: 0 0 var(--space-2);
+  font-size: 0.875rem;
+}
+
+.activity-import__headers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.activity-import__headers li {
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: var(--color-bg-subtle);
+  font-size: 0.875rem;
+}
+
+.activity-import__identifier {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.activity-import__identifier legend {
+  margin-bottom: var(--space-1);
+}
+
+.activity-import__radio {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.activity-import__hint {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.activity-import__summary {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-1) var(--space-4);
+  margin: 0 0 var(--space-3);
+}
+
+.activity-import__summary div {
+  display: contents;
+}
+
+.activity-import__summary dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+}
+
+.activity-import__list-title {
+  margin: var(--space-3) 0 var(--space-1);
+  font-size: 0.9375rem;
+}
+
+.activity-import__logins p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.activity-import__errors-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.activity-import__errors-table th,
+.activity-import__errors-table td {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+}

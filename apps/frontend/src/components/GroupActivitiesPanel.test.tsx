@@ -763,3 +763,50 @@ describe('GroupActivitiesPanel CodeRabbit review fixes (PR #59)', () => {
     expect(screen.getByRole('heading', { name: 'Aktywności (2)' })).toBeTruthy();
   });
 });
+
+describe('GroupActivitiesPanel import of activity results (SCRUM-148)', () => {
+  it('opens the import dialog from an activity row and reloads the list after new awards', async () => {
+    const report = {
+      activityId: 'a1',
+      awarded: 2,
+      awardedLogins: ['s1', 's2'],
+      alreadyAwarded: 0,
+      alreadyAwardedLogins: [],
+      notInGroupLogins: [],
+      skipped: 0,
+      invalid: 0,
+      errors: [],
+    };
+    const fetchMock = await renderPanel(
+      routes([points], [template], {
+        'POST /api/groups/g1/activities/a1/import': [() => jsonResponse(200, report)],
+      }),
+    );
+    await screen.findByRole('button', { name: 'Importuj wyniki aktywności Kolokwium 1 z CSV' });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Importuj wyniki aktywności Kolokwium 1 z CSV' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).getByRole('heading', { name: 'Import wyników: Kolokwium 1' }),
+    ).toBeTruthy();
+
+    const file = new File(['login,wynik\ns1,5\ns2,5\n'], 'wyniki.csv', { type: 'text/csv' });
+    fireEvent.change(within(dialog).getByLabelText('Plik CSV z wynikami'), {
+      target: { files: [file] },
+    });
+    await within(dialog).findByLabelText('Kolumna wyniku');
+    fireEvent.change(within(dialog).getByLabelText('Kolumna wyniku'), { target: { value: '1' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Importuj' }));
+    await within(dialog).findByRole('heading', { name: 'Raport importu wyników' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Zamknij' }));
+
+    expect(
+      await screen.findByText(
+        'Zaimportowano wyniki aktywności „Kolokwium 1”: przyznano 2, już miało nagrodę 0.',
+      ),
+    ).toBeTruthy();
+    await waitFor(() => expect(calls(fetchMock, 'GET', ACTIVITIES_URL)).toHaveLength(2));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
