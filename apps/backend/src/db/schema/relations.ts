@@ -6,9 +6,11 @@ import { groupActivities } from './group-activities.js';
 import { groupStudents } from './group-students.js';
 import { groups } from './groups.js';
 import { pointTransactions } from './point-transactions.js';
+import { studentProfiles } from './student-profiles.js';
 import { users } from './users.js';
 
-export const usersRelations = relations(users, ({ many }) => ({
+export const usersRelations = relations(users, ({ one, many }) => ({
+  studentProfile: one(studentProfiles),
   createdCourses: many(courses),
   createdActivityTemplates: many(activityTemplates),
   ledGroups: many(groups),
@@ -105,6 +107,13 @@ export const activityAwardsRelations = relations(activityAwards, ({ one }) => ({
 export const activityTemplatesRelations = relations(activityTemplates, ({ one }) => ({
   creator: one(users, {
     fields: [activityTemplates.createdBy],
+    references: [users.id],
+  }),
+}));
+
+export const studentProfilesRelations = relations(studentProfiles, ({ one }) => ({
+  user: one(users, {
+    fields: [studentProfiles.userId],
     references: [users.id],
   }),
 }));
