@@ -19,6 +19,7 @@ import {
 } from '../courses';
 import { Alert, Dialog, Input } from './ui';
 import './CourseForm.css';
+import { BookIcon } from './ui/icons';
 
 export interface CourseFormProps {
   /** Course to edit; without it the form creates a new course. */
@@ -80,6 +81,7 @@ export function CourseForm({ course, courses, title, onCancel, onSaved }: Course
     <Dialog
       open
       title={title ?? (isEdit ? 'Edycja przedmiotu' : 'Nowy przedmiot')}
+      icon={<BookIcon />}
       confirmLabel={isEdit ? 'Zapisz zmiany' : 'Dodaj przedmiot'}
       confirmLoading={submitting}
       className="course-form"

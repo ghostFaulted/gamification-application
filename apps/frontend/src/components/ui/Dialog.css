@@ -1,25 +1,37 @@
 .ui-dialog {
   width: min(28rem, calc(100vw - 2 * var(--space-6)));
-  padding: var(--space-5);
-  border: 1px solid var(--color-divider);
-  border-radius: var(--radius-lg);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
   background: var(--color-surface);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-modal);
   color: var(--color-text);
 }
 
 .ui-dialog::backdrop {
-  background: rgb(15 23 42 / 0.4);
+  background: var(--color-overlay);
+  backdrop-filter: blur(2px);
+}
+
+.ui-dialog__header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 22px 24px 0;
 }
 
 .ui-dialog__title {
   margin: 0;
-  font: var(--font-h3);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: var(--font-weight-bold);
   color: var(--color-text);
 }
 
 .ui-dialog__body {
-  margin: var(--space-3) 0 var(--space-5);
+  margin: 0;
+  padding: var(--space-3) var(--space-6) var(--space-5);
   font: var(--font-body-s);
   color: var(--color-text-muted);
 }
@@ -37,6 +49,9 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-3);
+  padding: var(--space-4) var(--space-6);
+  border-top: 1px solid var(--color-divider);
+  background: var(--color-bg-subtle);
 }
 
 .ui-dialog__error {

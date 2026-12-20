@@ -23,7 +23,7 @@ import {
   parseOverridePoints,
 } from '../activities/awardForm';
 import { Alert, Button, Dialog, Input } from './ui';
-import { SpinnerIcon } from './ui/icons';
+import { AwardIcon, SpinnerIcon } from './ui/icons';
 import './ActivityGradingDialog.css';
 
 export interface ActivityGradingDialogProps {
@@ -277,6 +277,7 @@ export function ActivityGradingDialog({
     <Dialog
       open
       title={'Ocenianie: ' + activity.name}
+      icon={<AwardIcon />}
       confirmLabel="Przyznaj"
       confirmLoading={submitting}
       confirmDisabled={!ready || busyStudentId !== null || students.length === 0}

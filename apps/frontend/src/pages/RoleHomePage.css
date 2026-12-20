@@ -1,7 +1,41 @@
+.page.role-home {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 28px 40px 40px;
+  box-sizing: border-box;
+}
+
+.role-home__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.role-home__title {
+  margin: 0;
+  font: var(--font-h1);
+  letter-spacing: -0.01em;
+  color: var(--color-text);
+}
+
+.role-home__lead {
+  margin: var(--space-1) 0 0;
+  font: var(--font-body-s);
+  color: var(--color-text-muted);
+}
+
+.role-home__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
 .admin-links {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
-  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+  gap: 20px;
   margin: var(--space-6) 0 0;
   padding: 0;
   list-style: none;
@@ -9,24 +43,23 @@
 
 .admin-links__card {
   display: flex;
+  flex-direction: column;
   align-items: flex-start;
-  gap: var(--space-3);
+  gap: var(--space-2);
   height: 100%;
   box-sizing: border-box;
   padding: var(--space-5);
   border: 1px solid var(--color-divider);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
+  box-shadow: var(--shadow-card);
   color: var(--color-text);
   text-decoration: none;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
+  transition: border-color 0.15s ease;
 }
 
 .admin-links__card:hover {
   border-color: var(--color-brand);
-  box-shadow: var(--shadow-card);
 }
 
 .admin-links__card:focus-visible {
@@ -35,8 +68,23 @@
   box-shadow: var(--focus-ring);
 }
 
+.admin-links__icon-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-bottom: var(--space-2);
+  border: 1px solid var(--color-tile-border);
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, var(--color-surface), var(--color-brand-soft));
+  box-shadow: var(--shadow-tile);
+}
+
 .admin-links__icon {
   flex-shrink: 0;
+  width: 16px;
+  height: 16px;
   color: var(--color-brand);
 }
 
@@ -47,12 +95,21 @@
 }
 
 .admin-links__title {
-  font: var(--font-label-m);
+  font: var(--font-h3);
 }
 
 .admin-links__description {
   font: var(--font-body-s);
   color: var(--color-text-muted);
+}
+
+.admin-links__cta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+  font: var(--font-label-s);
+  color: var(--color-link);
 }
 
 @media (prefers-reduced-motion: reduce) {

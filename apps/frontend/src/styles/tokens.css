@@ -3,28 +3,73 @@
  * Names mirror the Figma variables, e.g. color/brand -> --color-brand, space/4 -> --space-4.
  */
 :root {
-  /* Colors */
-  --color-brand: #cb1d1d;
-  --color-brand-soft: #fdf2f2;
+  /* Colors: Redesign v3, light theme (redesign/v3/mockups/theme-v2.css) */
+  /* Accent (#0076AD): active nav, links-as-text, logo, focus/hover borders. */
+  color-scheme: light;
+  --color-brand: #0076ad;
+  /* Fill of the logo and other solid accent surfaces; unchanged in dark. */
+  --color-brand-fill: #0076ad;
+  --color-brand-soft: #f0f7fa;
   --color-on-brand: #ffffff;
-  --color-bg: #f5f7fa;
-  --color-bg-subtle: #f0f2f5;
+  /* Primary button (navy). Switch to var(--color-brand) here to make buttons use the accent. */
+  --color-primary: #1f3a68;
+  --color-primary-hover: #28497f;
+  --color-on-primary: #ffffff;
+  --color-link: #1f4fa8;
+  --color-bg: #f3f5f9;
+  --color-bg-subtle: #f6f8fb;
   --color-surface: #ffffff;
-  --color-border: #cbd2d9;
-  --color-divider: #e4e7eb;
-  --color-text: #1f2933;
-  --color-text-muted: #616e7c;
-  --color-text-subtle: #7b8794;
-  --color-danger: #e02424;
-  --color-danger-bg: #fde8e8;
-  --color-danger-text: #9b1c1c;
-  --color-success-bg: #def7ec;
-  --color-success-text: #03543f;
-  --color-info-bg: #e0f2fe;
-  --color-info-text: #075985;
+  /* Borders of interactive controls (>= 3:1) and of cards/dividers. */
+  --color-border: #7c8aa3;
+  --color-divider: #d5dce7;
+  --color-text: #14213d;
+  --color-text-muted: #4a5870;
+  --color-text-subtle: #5a6880;
+  /* Red only for errors and dangerous actions. */
+  --color-danger: #b42318;
+  /* Solid danger button background and its hover. */
+  --color-danger-solid: #b42318;
+  --color-danger-solid-hover: #912018;
+  --color-danger-bg: #fdecea;
+  --color-danger-text: #912018;
+  --color-on-danger: #ffffff;
+  --color-success-bg: #e6f6ec;
+  --color-success-text: #166534;
+  --color-info-bg: #eaf1fc;
+  --color-info-text: #1b3f86;
+  --color-overlay: rgba(20, 33, 61, 0.42);
+  --color-header-bg: rgba(255, 255, 255, 0.86);
+  --color-selected-bg: rgba(0, 118, 173, 0.1);
+  --color-badge: #5b3fa6;
+  --color-badge-soft: #f0ebfa;
+  --color-badge-border: rgba(91, 63, 166, 0.4);
+  --color-info: #1f4fa8;
+  --color-disabled-bg: #e9edf3;
+  --color-disabled-text: #5a6880;
+  --color-login-panel: #e9eef6;
+  --color-login-card: rgba(255, 255, 255, 0.78);
+  --color-toggle-on: #ffffff;
+  /* Tinted borders of accent elements and of icon tiles. */
+  --color-brand-border: rgba(0, 118, 173, 0.4);
+  --color-tile-border: rgba(0, 118, 173, 0.25);
+  --color-tile-border-danger: rgba(180, 35, 24, 0.25);
+
+  /* Background decoration (BackgroundDecor) */
+  --decor-dot: rgba(20, 33, 61, 0.16);
+  --decor-dot-strong: rgba(20, 33, 61, 0.3);
+  --decor-dot-wave: rgba(20, 33, 61, 0.3);
+  --decor-ring: rgba(20, 33, 61, 0.22);
+  --decor-line: rgba(20, 33, 61, 0.14);
+  --decor-hatch: rgba(20, 33, 61, 0.12);
+  --decor-glow-a: rgba(31, 58, 104, 0.16);
+  --decor-glow-b: rgba(0, 118, 173, 0.22);
+  --decor-glow-c: rgba(120, 140, 180, 0.18);
+  --decor-grain-opacity: 0.07;
+  --decor-grain-blend: multiply;
 
   /* Typography (Figma text styles, Inter) */
   --font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   --font-weight-regular: 400;
   --font-weight-semibold: 600;
   --font-weight-bold: 700;
@@ -47,16 +92,79 @@
   --space-8: 32px;
 
   /* Radius */
+  --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
   --radius-xl: 16px;
+  --radius-pill: 999px;
 
   /* Shadows */
-  --shadow-card: 0 10px 30px rgba(31, 41, 51, 0.1);
+  --shadow-card: 0 1px 2px rgba(20, 33, 61, 0.05), 0 8px 24px rgba(20, 33, 61, 0.07);
+  --shadow-modal: 0 24px 60px rgba(20, 33, 61, 0.25);
+  --shadow-tile: 0 1px 2px rgba(20, 33, 61, 0.08);
 
   /* Derived values (not Figma variables): component states missing from the design */
-  --color-brand-hover: #a81818;
-  --focus-ring: 0 0 0 3px rgba(203, 29, 29, 0.25);
+  --focus-ring: 0 0 0 3px rgba(31, 58, 104, 0.3);
   --opacity-disabled: 0.45;
   --opacity-loading: 0.8;
+}
+
+/* Redesign v3, dark theme (redesign/v3/mockups/theme-v2.css). Set via <html data-theme="dark">. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  /* Accent text is lighter (#4D9FC6) on dark; fills stay #0076AD. */
+  --color-brand: #4d9fc6;
+  --color-brand-soft: #0e2a3d;
+  --color-primary: #2559ba;
+  --color-primary-hover: #2a63cc;
+  --color-link: #8fb4ff;
+  --color-bg: #0b1220;
+  --color-bg-subtle: #18243b;
+  --color-surface: #111a2e;
+  --color-border: #5c7094;
+  --color-divider: #2b3a55;
+  --color-text: #e8edf5;
+  --color-text-muted: #a3afc4;
+  --color-text-subtle: #8592a8;
+  --color-danger: #f28b82;
+  --color-danger-solid: #b02e26;
+  --color-danger-solid-hover: #c23a31;
+  --color-danger-bg: #3a1a1c;
+  --color-danger-text: #f9b4ae;
+  --color-success-bg: #10301f;
+  --color-success-text: #4ade80;
+  --color-info-bg: #14264a;
+  --color-info-text: #cfe0ff;
+  --color-overlay: rgba(4, 8, 16, 0.66);
+  --color-header-bg: rgba(13, 21, 38, 0.86);
+  --color-selected-bg: rgba(0, 118, 173, 0.16);
+  --color-badge: #c4b5fd;
+  --color-badge-soft: #241e3d;
+  --color-badge-border: rgba(196, 181, 253, 0.4);
+  --color-info: #8fb4ff;
+  --color-disabled-bg: #1a2438;
+  --color-disabled-text: #8592a8;
+  --color-login-panel: #0d1729;
+  --color-login-card: rgba(17, 26, 46, 0.72);
+  --color-toggle-on: #1e2c47;
+  --color-brand-border: rgba(77, 159, 198, 0.4);
+  --color-tile-border: rgba(77, 159, 198, 0.35);
+  --color-tile-border-danger: rgba(242, 139, 130, 0.35);
+
+  --decor-dot: rgba(170, 190, 225, 0.16);
+  --decor-dot-strong: rgba(190, 205, 235, 0.32);
+  --decor-dot-wave: rgba(185, 200, 230, 0.34);
+  --decor-ring: rgba(185, 200, 230, 0.22);
+  --decor-line: rgba(170, 190, 225, 0.16);
+  --decor-hatch: rgba(170, 190, 225, 0.13);
+  --decor-glow-a: rgba(47, 90, 170, 0.38);
+  --decor-glow-b: rgba(0, 118, 173, 0.3);
+  --decor-glow-c: rgba(80, 110, 170, 0.3);
+  --decor-grain-opacity: 0.1;
+  --decor-grain-blend: screen;
+
+  --shadow-card: 0 10px 30px rgba(0, 0, 0, 0.25);
+  --shadow-modal: 0 16px 40px rgba(0, 0, 0, 0.45);
+  --shadow-tile: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --focus-ring: 0 0 0 3px rgba(0, 118, 173, 0.5);
 }

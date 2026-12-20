@@ -14,6 +14,9 @@ export interface DialogProps {
   cancelVariant?: 'secondary' | 'danger-secondary';
   /** Hides the cancel button, for read-only dialogs closed with the confirm button. */
   hideCancel?: boolean;
+  /** Decorative icon shown in a tinted tile next to the title. */
+  icon?: ReactNode;
+  iconTone?: 'brand' | 'danger';
   className?: string;
   onCancel: () => void;
   onConfirm: () => void;
@@ -33,6 +36,8 @@ export function Dialog({
   confirmVariant = 'primary',
   cancelVariant = 'secondary',
   hideCancel = false,
+  icon,
+  iconTone = 'brand',
   className,
   onCancel,
   onConfirm,
@@ -111,9 +116,16 @@ export function Dialog({
       }}
       onKeyDown={onDialogKeyDown}
     >
-      <h2 id={titleId} className="ui-dialog__title">
-        {title}
-      </h2>
+      <div className="ui-dialog__header">
+        {icon && (
+          <span className={'icon-tile icon-tile--' + iconTone} aria-hidden="true">
+            {icon}
+          </span>
+        )}
+        <h2 id={titleId} className="ui-dialog__title">
+          {title}
+        </h2>
+      </div>
       <div id={bodyId} className="ui-dialog__body">
         {children}
       </div>

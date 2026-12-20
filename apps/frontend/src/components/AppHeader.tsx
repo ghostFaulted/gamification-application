@@ -1,12 +1,47 @@
+import type { ReactNode } from 'react';
 import { NavLink } from 'react-router';
+import type { Role } from '@gamification/shared';
 import { useAuth } from '../auth/AuthContext';
-import { STUDENT_GROUPS_PATH } from '../routes/roles';
+import { COURSES_PATH, ROLE_HOME, ROLE_LABELS, STUDENT_GROUPS_PATH } from '../routes/roles';
 import { HomeLink } from './HomeLink';
+import { ThemeToggle } from './ThemeToggle';
 import { Button } from './ui';
+import { BookIcon, HomeIcon, LogOutIcon, UploadIcon, UsersIcon } from './ui/icons';
 import './AppHeader.css';
+
+interface NavItem {
+  to: string;
+  label: string;
+  icon: ReactNode;
+  end?: boolean;
+}
+
+const NAV_ICON_SIZE = { width: 16, height: 16 };
+
+/** Navigation of each role; every target is an existing route that the role can already open. */
+const NAV_ITEMS: Record<Role, NavItem[]> = {
+  student: [{ to: STUDENT_GROUPS_PATH, label: 'Grupy', icon: <UsersIcon {...NAV_ICON_SIZE} /> }],
+  lecturer: [
+    { to: ROLE_HOME.lecturer, label: 'Moje grupy', icon: <UsersIcon {...NAV_ICON_SIZE} /> },
+    { to: COURSES_PATH, label: 'Przedmioty', icon: <BookIcon /> },
+  ],
+  admin: [
+    { to: ROLE_HOME.admin, label: 'Panel', icon: <HomeIcon />, end: true },
+    { to: ROLE_HOME.lecturer, label: 'Grupy', icon: <UsersIcon {...NAV_ICON_SIZE} /> },
+    { to: COURSES_PATH, label: 'Przedmioty', icon: <BookIcon /> },
+    { to: '/import', label: 'Import CSV', icon: <UploadIcon {...NAV_ICON_SIZE} /> },
+  ],
+};
+
+const NAV_LABELS: Record<Role, string> = {
+  student: 'Nawigacja studenta',
+  lecturer: 'Nawigacja prowadzącego',
+  admin: 'Nawigacja administratora',
+};
 
 export function AppHeader() {
   const { user, isLoggingOut, logoutError, logout } = useAuth();
+  const navItems = user ? NAV_ITEMS[user.role] : [];
 
   return (
     <header className="app-header">
@@ -17,18 +52,23 @@ export function AppHeader() {
           </span>
           <span className="app-header__name">Grywalizacja</span>
         </HomeLink>
-        {user?.role === 'student' && (
-          <nav className="app-header__nav" aria-label="Nawigacja studenta">
-            <NavLink
-              to={STUDENT_GROUPS_PATH}
-              className={({ isActive }) =>
-                ['app-header__nav-link', isActive && 'app-header__nav-link--active']
-                  .filter(Boolean)
-                  .join(' ')
-              }
-            >
-              Grupy
-            </NavLink>
+        {user && navItems.length > 0 && (
+          <nav className="app-header__nav" aria-label={NAV_LABELS[user.role]}>
+            {navItems.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                className={({ isActive }) =>
+                  ['app-header__nav-link', isActive && 'app-header__nav-link--active']
+                    .filter(Boolean)
+                    .join(' ')
+                }
+              >
+                {item.icon}
+                {item.label}
+              </NavLink>
+            ))}
           </nav>
         )}
       </div>
@@ -38,10 +78,16 @@ export function AppHeader() {
             {logoutError}
           </span>
         )}
-        <span className="app-header__login" title="Zalogowany użytkownik">
-          {user?.login}
+        <span className="app-header__account" title="Zalogowany użytkownik">
+          <span className="app-header__avatar" aria-hidden="true">
+            {user?.login.slice(0, 2).toUpperCase()}
+          </span>
+          <span className="app-header__login">{user?.login}</span>
+          {user && <span className="app-header__role">{ROLE_LABELS[user.role]}</span>}
         </span>
-        <Button variant="secondary" onClick={() => void logout()} disabled={isLoggingOut}>
+        <ThemeToggle />
+        <Button variant="ghost" onClick={() => void logout()} disabled={isLoggingOut}>
+          <LogOutIcon />
           {isLoggingOut ? 'Wylogowywanie…' : 'Wyloguj'}
         </Button>
       </div>

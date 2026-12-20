@@ -2,9 +2,10 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
-  max-width: 70rem;
+  max-width: 1360px;
   margin: 0 auto;
-  padding: var(--space-6) var(--space-6) 2.5rem;
+  padding: 28px 40px 40px;
+  box-sizing: border-box;
 }
 
 .group-view__breadcrumb {
@@ -12,12 +13,13 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  font: var(--font-body-s);
-  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--color-text);
 }
 
 .group-view__breadcrumb-link {
-  color: inherit;
+  color: var(--color-link);
   text-decoration: none;
   cursor: pointer;
 }
@@ -40,6 +42,62 @@
   justify-content: space-between;
   gap: var(--space-4);
   margin-top: calc(-1 * var(--space-2));
+}
+
+.group-view__identity {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.group-view .group-view__tile {
+  width: 56px;
+  height: 56px;
+  margin-top: 14px;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  font-size: 16px;
+  font-weight: var(--font-weight-bold);
+}
+
+.group-view__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.group-view__chips .chip {
+  height: 24px;
+  background: var(--color-surface);
+}
+
+/* The chips repeat the meta line visually; the text stays available to assistive technology. */
+.group-view__meta--text,
+.group-view__description--text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.group-view__columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  align-items: start;
+  gap: var(--space-6);
+}
+
+@media (max-width: 1100px) {
+  .group-view__columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .group-view__actions {
@@ -67,6 +125,7 @@
 .group-view__title {
   margin: 0;
   font: var(--font-h1);
+  letter-spacing: -0.01em;
   color: var(--color-text);
   word-break: break-word;
 }
@@ -143,12 +202,13 @@
   border: 1px solid var(--color-divider);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
+  box-shadow: var(--shadow-card);
 }
 
 .group-view__panel-title {
   margin: 0;
-  padding: 14px var(--space-3);
-  font: var(--font-label-s);
+  padding: 16px 20px;
+  font: var(--font-h3);
   color: var(--color-text);
 }
 
@@ -178,5 +238,9 @@
 @media (max-width: 480px) {
   .group-view {
     padding: var(--space-4);
+  }
+
+  .group-view__tile {
+    display: none;
   }
 }

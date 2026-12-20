@@ -3,6 +3,7 @@ import type { GroupActivityDto } from '@gamification/shared';
 import { deleteActivityErrorMessage, deleteGroupActivity } from '../api/activities';
 import { awardCountLabel } from '../activities/activityForm';
 import { Alert, Dialog } from './ui';
+import { AlertCircleIcon } from './ui/icons';
 
 export type DeleteActivityTarget = Pick<GroupActivityDto, 'id' | 'name' | 'awardCount'>;
 
@@ -41,6 +42,8 @@ export function DeleteActivityDialog({
     <Dialog
       open
       title="Usuń aktywność"
+      icon={<AlertCircleIcon />}
+      iconTone="danger"
       confirmLabel="Usuń"
       confirmVariant="danger"
       confirmLoading={loading}

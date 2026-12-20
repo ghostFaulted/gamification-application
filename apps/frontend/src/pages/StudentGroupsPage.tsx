@@ -85,6 +85,7 @@ export function StudentGroupsPage() {
     <main className="student-groups">
       <div className="student-groups__header">
         <div>
+          <p className="page-eyebrow">Student / Katalog grup</p>
           <h1 className="student-groups__title">Grupy zajęciowe</h1>
           <p
             className={

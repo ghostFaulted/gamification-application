@@ -17,6 +17,7 @@ import {
   prefillAwardAmountInput,
 } from '../points';
 import { Alert, Dialog } from './ui';
+import { StarIcon } from './ui/icons';
 import './AwardPointsDialog.css';
 
 function initialAmountTextFromNumber(initialAmount: number): string {
@@ -33,7 +34,7 @@ export function AwardPointsDialog({
   initialAmountText,
 }: {
   groupId: string;
-  student: Pick<GroupStudentDto, 'id' | 'login'>;
+  student: Pick<GroupStudentDto, 'id' | 'login'> & Partial<Pick<GroupStudentDto, 'pointsTotal'>>;
   onCancel: () => void;
   onAwarded: (result: AwardPointsResponse) => void;
   /** Starting amount (clamped to the backend limit); the dialog normally starts empty. */
@@ -140,14 +141,43 @@ export function AwardPointsDialog({
       open
       className="award-points-dialog"
       title="Przyznaj punkty"
+      icon={<StarIcon />}
       confirmLabel={submitting ? 'Zapisywanie…' : 'Przyznaj'}
       confirmLoading={submitting}
       confirmDisabled={!canSubmit}
-      cancelVariant="danger-secondary"
       onCancel={onCancel}
       onConfirm={() => void submit()}
     >
       <p className="award-points__student">Student: {student.login}</p>
+      {typeof student.pointsTotal === 'number' && (
+        <dl className="award-points__summary">
+          <div className="award-points__stat">
+            <dt>Obecnie</dt>
+            <dd>{formatPoints(student.pointsTotal)} pkt</dd>
+          </div>
+          <div className="award-points__stat">
+            <dt>Zmiana</dt>
+            <dd
+              className={
+                parsed.ok && parsed.value < 0
+                  ? 'award-points__change award-points__change--negative'
+                  : 'award-points__change'
+              }
+            >
+              {parsed.ok ? (parsed.value > 0 ? '+' : '') + formatPoints(parsed.value) : '0'} pkt
+            </dd>
+          </div>
+          <div className="award-points__stat">
+            <dt>Po zapisie</dt>
+            <dd>
+              {formatPoints(
+                Math.round((student.pointsTotal + (parsed.ok ? parsed.value : 0)) * 100) / 100,
+              )}{' '}
+              pkt
+            </dd>
+          </div>
+        </dl>
+      )}
       <hr className="award-points__rule" />
 
       <div className="award-points__amount">
