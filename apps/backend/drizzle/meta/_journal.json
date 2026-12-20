@@ -43,6 +43,13 @@
       "when": 1797087930245,
       "tag": "0005_overjoyed_shape",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797723801140,
+      "tag": "0006_chubby_harry_osborn",
+      "breakpoints": true
     }
   ]
 }
