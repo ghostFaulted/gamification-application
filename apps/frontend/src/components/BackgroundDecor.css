@@ -1,0 +1,176 @@
+/* Decorative background of Redesign v3 (light). Colours come from the --decor-* tokens. */
+.bg-decor {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.bg-decor > * {
+  position: absolute;
+}
+
+/* Soft blurred gradients. */
+.bg-decor__glow {
+  border-radius: 50%;
+  filter: blur(70px);
+}
+
+.bg-decor__glow--a {
+  width: 760px;
+  height: 520px;
+  left: -180px;
+  top: -160px;
+  background: var(--decor-glow-a);
+}
+
+.bg-decor__glow--b {
+  width: 620px;
+  height: 460px;
+  right: -160px;
+  top: 120px;
+  background: var(--decor-glow-b);
+}
+
+.bg-decor__glow--c {
+  width: 900px;
+  height: 520px;
+  left: 30%;
+  bottom: -300px;
+  background: var(--decor-glow-c);
+}
+
+/* Faint dot grid over the whole page. */
+.bg-decor__grid {
+  inset: 0;
+  background-image: radial-gradient(var(--decor-dot) 1px, transparent 1.4px);
+  background-size: 22px 22px;
+  mask-image: linear-gradient(to bottom, rgb(0 0 0 / 0.9), rgb(0 0 0 / 0.35) 60%, rgb(0 0 0 / 0.7));
+}
+
+/* Halftone dot cluster fading out (top right). */
+.bg-decor__halftone {
+  width: 520px;
+  height: 420px;
+  right: -60px;
+  top: 40px;
+  background-image: radial-gradient(var(--decor-dot-strong) 2.2px, transparent 2.8px);
+  background-size: 16px 16px;
+  mask-image: radial-gradient(circle at 80% 20%, #000 0%, rgb(0 0 0 / 0.6) 35%, transparent 70%);
+}
+
+/* Circle of dots masked by wavy lines (bottom left). */
+.bg-decor__wave {
+  width: 520px;
+  height: 520px;
+  left: -200px;
+  bottom: -220px;
+  border-radius: 50%;
+  background-image: radial-gradient(
+    circle at 7px 7px,
+    var(--decor-dot-wave) 2px,
+    transparent 2.6px
+  );
+  background-size: 14px 14px;
+  mask-image: url('../assets/decor/wave-mask.svg');
+  mask-size: 100% 100%;
+  opacity: 0.8;
+}
+
+/* Concentric dotted circles (right side). */
+.bg-decor__rings {
+  width: 460px;
+  height: 460px;
+  right: -150px;
+  bottom: 60px;
+  background: var(--decor-ring);
+  mask-image: url('../assets/decor/rings-mask.svg');
+  mask-size: contain;
+  mask-repeat: no-repeat;
+}
+
+/* Hatched square. */
+.bg-decor__hatch {
+  width: 180px;
+  height: 180px;
+  left: 46%;
+  top: 90px;
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--decor-hatch) 0 1.5px,
+    transparent 1.5px 9px
+  );
+  border: 1px solid var(--decor-line);
+  border-radius: 6px;
+  opacity: 0.55;
+}
+
+/* Grain. */
+.bg-decor__grain {
+  inset: 0;
+  opacity: var(--decor-grain-opacity);
+  mix-blend-mode: var(--decor-grain-blend);
+  background-image: url('../assets/decor/grain.svg');
+}
+
+/* Login: decoration of the left side panel (positioned inside the panel). */
+.bg-decor--login {
+  position: absolute;
+  z-index: 0;
+}
+
+.bg-decor--login .bg-decor__grid {
+  mask-image: none;
+}
+
+.bg-decor--login .bg-decor__grain,
+.bg-decor--login .bg-decor__glow--a,
+.bg-decor--login .bg-decor__glow--b {
+  display: none;
+}
+
+.bg-decor--login .bg-decor__halftone {
+  width: 560px;
+  height: 380px;
+  left: -40px;
+  top: -40px;
+  right: auto;
+  mask-image: radial-gradient(circle at 10% 0%, #000 0%, rgb(0 0 0 / 0.55) 40%, transparent 72%);
+}
+
+.bg-decor--login .bg-decor__hatch {
+  left: auto;
+  right: 48px;
+  top: 120px;
+  width: 150px;
+  height: 150px;
+  opacity: 0.6;
+}
+
+.bg-decor--login .bg-decor__wave {
+  left: auto;
+  right: -170px;
+  bottom: -150px;
+  width: 560px;
+  height: 560px;
+  opacity: 0.95;
+}
+
+.bg-decor--login .bg-decor__rings {
+  right: auto;
+  left: -170px;
+  bottom: -120px;
+  width: 420px;
+  height: 420px;
+}
+
+.bg-decor--login .bg-decor__glow--c {
+  width: 620px;
+  height: 420px;
+  left: 20%;
+  bottom: -160px;
+  filter: blur(80px);
+  background: var(--decor-glow-b);
+  opacity: 0.8;
+}

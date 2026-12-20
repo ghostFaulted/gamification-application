@@ -6,6 +6,7 @@ import {
   removeStudentErrorMessage,
 } from '../api/groups';
 import { Alert, Dialog } from './ui';
+import { UserMinusIcon } from './ui/icons';
 
 /** Confirmation before removing one student from a group (SCRUM-121). */
 export function DeleteStudentDialog({
@@ -48,6 +49,8 @@ export function DeleteStudentDialog({
     <Dialog
       open
       title="Wypisz studenta"
+      icon={<UserMinusIcon />}
+      iconTone="danger"
       confirmLabel="Wypisz"
       confirmVariant="danger"
       confirmLoading={loading}

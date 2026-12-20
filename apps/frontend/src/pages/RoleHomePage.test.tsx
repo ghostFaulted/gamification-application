@@ -31,9 +31,9 @@ describe('RoleHomePage', () => {
         .getAllByRole('link')
         .map((link) => [link.getAttribute('href'), link.textContent]),
     ).toEqual([
-      ['/lecturer', 'Grupy zajęcioweZarządzaj grupami i punktami'],
-      ['/courses', 'PrzedmiotyTwórz, edytuj i usuwaj przedmioty'],
-      ['/import', 'Import studentów z CSVZaimportuj konta studentów z pliku CSV'],
+      ['/lecturer', 'Grupy zajęcioweZarządzaj grupami i punktamiOtwórz grupy'],
+      ['/courses', 'PrzedmiotyTwórz, edytuj i usuwaj przedmiotyOtwórz przedmioty'],
+      ['/import', 'Import studentów z CSVZaimportuj konta studentów z pliku CSVPrzejdź do importu'],
     ]);
   });
 

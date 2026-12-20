@@ -1,8 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { LoginError } from '../api/auth';
 import { useAuth, type LogoutReason } from '../auth/AuthContext';
+import { ThemeToggle } from '../components/ThemeToggle';
+import { BackgroundDecor } from '../components/BackgroundDecor';
 import { HomeLink } from '../components/HomeLink';
 import { Alert, Button, Input } from '../components/ui';
+import { AwardIcon } from '../components/ui/icons';
 import './LoginPage.css';
 
 interface FieldErrors {
@@ -60,15 +63,58 @@ export function LoginPage() {
 
   return (
     <div className="login">
-      <div className="login__card">
+      <BackgroundDecor />
+      <aside className="login__panel">
+        <BackgroundDecor variant="login" />
+        <HomeLink className="login__brand">
+          <span className="login__logo" aria-hidden="true">
+            G
+          </span>
+          <span className="login__brand-name">Grywalizacja</span>
+        </HomeLink>
+        <div className="login__hero">
+          <span className="login__pill">
+            <AwardIcon aria-hidden="true" />
+            Punkty i odznaki za aktywność
+          </span>
+          <h2 className="login__hero-title">
+            Grywalizacja zajęć
+            <br />
+            na Wydziale Matematyki
+            <br />i Informatyki UAM
+          </h2>
+          <p className="login__hero-text">
+            Prowadzący przyznają punkty i odznaki za aktywności, a studenci na bieżąco widzą swoje
+            wyniki i historię punktów.
+          </p>
+          <ul className="login__roles">
+            <li className="login__role">
+              <strong>Prowadzący</strong>
+              <span>Grupy, aktywności, ocenianie</span>
+            </li>
+            <li className="login__role">
+              <strong>Student</strong>
+              <span>Punkty i historia</span>
+            </li>
+            <li className="login__role">
+              <strong>Administrator</strong>
+              <span>Grupy, przedmioty, import</span>
+            </li>
+          </ul>
+        </div>
+        <p className="login__panel-footer">
+          Logowanie kontem LABS · Wydział Matematyki i Informatyki UAM
+        </p>
+      </aside>
+
+      <div className="login__theme">
+        <ThemeToggle />
+      </div>
+      <main className="login__card">
         <header className="login__header">
-          <HomeLink className="login__brand">
-            <span className="login__logo" aria-hidden="true">
-              G
-            </span>
-            <h1 className="login__title">Grywalizacja</h1>
-          </HomeLink>
-          <p className="login__subtitle">Wydział Matematyki i Informatyki UAM</p>
+          <p className="login__eyebrow">LABS · WMI UAM</p>
+          <h1 className="login__title">Zaloguj się</h1>
+          <p className="login__subtitle">Użyj loginu i hasła do konta LABS.</p>
         </header>
 
         {formError && (
@@ -144,7 +190,7 @@ export function LoginPage() {
           <br />
           Skontaktuj się z administratorem
         </p>
-      </div>
+      </main>
     </div>
   );
 }

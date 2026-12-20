@@ -72,7 +72,7 @@ describe('CoursesPage', () => {
 
     const poCells = within(rowOf('Programowanie obiektowe')).getAllByRole('cell');
     expect(poCells.map((cell) => cell.textContent)).toEqual([
-      'Programowanie obiektowe',
+      'POProgramowanie obiektowe',
       'PO',
       '2026/27',
       'zimowy',

@@ -2,8 +2,15 @@ import type { Role } from '@gamification/shared';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
-import { FileIcon, UsersIcon } from '../components/ui/icons';
-import { COURSES_PATH, GROUPS_LIST_PATH, IMPORT_ROLES, ROLE_LABELS } from '../routes/roles';
+import { ArrowRightIcon, BookIcon, PlusIcon, UploadIcon, UsersIcon } from '../components/ui/icons';
+import { ButtonLink } from '../components/ui';
+import {
+  COURSES_PATH,
+  GROUPS_LIST_PATH,
+  GROUP_NEW_PATH,
+  IMPORT_ROLES,
+  ROLE_LABELS,
+} from '../routes/roles';
 import './RoleHomePage.css';
 
 const descriptions: Record<Role, string> = {
@@ -16,6 +23,7 @@ interface AdminLink {
   to: string;
   title: string;
   description: string;
+  cta: string;
   icon: ReactNode;
 }
 
@@ -25,19 +33,22 @@ const adminLinks: AdminLink[] = [
     to: GROUPS_LIST_PATH,
     title: 'Grupy zajęciowe',
     description: 'Zarządzaj grupami i punktami',
+    cta: 'Otwórz grupy',
     icon: <UsersIcon className="admin-links__icon" />,
   },
   {
     to: COURSES_PATH,
     title: 'Przedmioty',
     description: 'Twórz, edytuj i usuwaj przedmioty',
-    icon: <FileIcon className="admin-links__icon" />,
+    cta: 'Otwórz przedmioty',
+    icon: <BookIcon className="admin-links__icon" />,
   },
   {
     to: '/import',
     title: 'Import studentów z CSV',
     description: 'Zaimportuj konta studentów z pliku CSV',
-    icon: <FileIcon className="admin-links__icon" />,
+    cta: 'Przejdź do importu',
+    icon: <UploadIcon className="admin-links__icon" />,
   },
 ];
 
@@ -46,20 +57,41 @@ export function RoleHomePage({ role }: { role: Role }) {
   const { user } = useAuth();
 
   return (
-    <main className="page">
-      <h1>Panel: {ROLE_LABELS[role]}</h1>
-      <p>Zalogowano jako {user?.login}.</p>
-      <p>{descriptions[role]}</p>
+    <main className="page role-home">
+      <header className="role-home__header">
+        <div>
+          <p className="page-eyebrow">{ROLE_LABELS[role]} / Przegląd</p>
+          <h1 className="role-home__title">Panel: {ROLE_LABELS[role]}</h1>
+          <p className="role-home__lead">Zalogowano jako {user?.login}.</p>
+          <p className="role-home__lead">{descriptions[role]}</p>
+        </div>
+        {role === 'admin' && (
+          <div className="role-home__actions">
+            <ButtonLink to="/import" variant="secondary">
+              <UploadIcon width={16} height={16} />
+              Import studentów z CSV
+            </ButtonLink>
+            <ButtonLink to={GROUP_NEW_PATH}>
+              <PlusIcon />
+              Nowa grupa
+            </ButtonLink>
+          </div>
+        )}
+      </header>
       {role === 'admin' ? (
         <nav aria-label="Sekcje administratora">
           <ul className="admin-links">
             {adminLinks.map((link) => (
               <li key={link.to}>
-                <Link to={link.to} className="admin-links__card">
-                  {link.icon}
+                <Link to={link.to} className="admin-links__card deco-corner">
+                  <span className="admin-links__icon-box">{link.icon}</span>
                   <span className="admin-links__text">
                     <span className="admin-links__title">{link.title}</span>
                     <span className="admin-links__description">{link.description}</span>
+                  </span>
+                  <span className="admin-links__cta" aria-hidden="true">
+                    {link.cta}
+                    <ArrowRightIcon />
                   </span>
                 </Link>
               </li>

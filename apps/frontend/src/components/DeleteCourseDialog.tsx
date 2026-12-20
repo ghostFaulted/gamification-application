@@ -4,6 +4,7 @@ import { deleteCourse, deleteCourseErrorMessage } from '../api/courses';
 import { groupCountAccusative } from '../courses';
 import { Alert, Dialog } from './ui';
 import './DeleteCourseDialog.css';
+import { AlertCircleIcon } from './ui/icons';
 
 export type DeleteCourseTarget = Pick<CourseDto, 'id' | 'name' | 'groupCount'>;
 
@@ -44,6 +45,8 @@ export function DeleteCourseDialog({
     <Dialog
       open
       title="Usuń przedmiot"
+      icon={<AlertCircleIcon />}
+      iconTone="danger"
       confirmLabel="Usuń"
       confirmVariant="danger"
       confirmLoading={loading}

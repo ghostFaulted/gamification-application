@@ -11,8 +11,7 @@
 
 .students-table th,
 .students-table td {
-  /* Figma: 40px rows. */
-  padding: 10px var(--space-3);
+  padding: 12px var(--space-4);
   text-align: left;
   border-top: 1px solid var(--color-divider);
   vertical-align: middle;
@@ -20,8 +19,16 @@
 
 .students-table th {
   background: var(--color-bg-subtle);
-  font: var(--font-label-s);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--color-text-muted);
+}
+
+.students-table tbody tr:hover td {
+  background: var(--color-bg-subtle);
 }
 
 .students-table__index {
@@ -29,43 +36,62 @@
 }
 
 .students-table__login {
-  font-weight: 500;
-  font-size: 13px;
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
   word-break: break-all;
 }
 
 .students-table__points {
-  width: 6rem;
-  text-align: center;
+  width: 8rem;
+  text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
 .students-table th.students-table__points,
 .students-table td.students-table__points {
-  text-align: center;
+  text-align: right;
 }
 
 .students-table__actions {
   width: 1%;
   white-space: nowrap;
+  text-align: right;
 }
 
+.students-table th.students-table__actions {
+  text-align: right;
+}
+
+/* "+ Przyznaj": the right half of the quick-points box. */
 .students-table .students-table__award {
   flex-shrink: 0;
   min-height: 0;
-  padding: var(--space-1) var(--space-3);
+  height: 100%;
+  padding: 0 10px;
+  border: 0;
+  border-left: 1px solid var(--color-divider);
+  border-radius: 0;
+  background: var(--color-bg-subtle);
+}
+
+.students-table .students-table__award:hover:not(:disabled) {
+  background: var(--color-selected-bg);
 }
 
 .students-table__row-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-3);
 }
 
+/* Quiet, so red buttons do not dominate the table; the confirmation dialog stays unchanged. */
 .students-table .students-table__remove {
   flex-shrink: 0;
   min-height: 0;
-  padding: var(--space-1) var(--space-3);
+  padding: var(--space-1) var(--space-2);
+  border-color: transparent;
+  background: transparent;
 }
 
 .students-table__award-field {
@@ -75,15 +101,30 @@
 }
 
 .students-table__actions-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
+  display: inline-flex;
+  align-items: stretch;
+  height: 32px;
+  box-sizing: border-box;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.students-table__actions-row:focus-within {
+  border-color: var(--color-primary);
+  box-shadow: var(--focus-ring);
+}
+
+.students-table__award-field--invalid .students-table__actions-row {
+  border-color: var(--color-danger);
 }
 
 .students-table__award-input-row {
   display: flex;
-  align-items: center;
-  min-height: 1.75rem;
+  align-items: stretch;
 }
 
 .students-table__award-input-wrap {
@@ -94,6 +135,7 @@
   font-variant-numeric: tabular-nums;
   /* One ch per typed character (2 to 8, i.e. up to -9999,99) plus the 28px trailing slot. */
   width: calc(min(max(var(--chars, 2), 2), 8) * 1ch + 1.75rem);
+  min-width: 3.5rem;
 }
 
 .students-table__award-input {
@@ -103,9 +145,9 @@
   min-width: 0;
   margin: 0;
   /* 28px reserved on the right for the tick/spinner/error slot. */
-  padding: 0 1.75rem 2px 0;
+  height: 100%;
+  padding: 0 1.75rem 0 0;
   border: 0;
-  border-bottom: 2px solid var(--color-border);
   border-radius: 0;
   appearance: none;
   background: transparent;
@@ -118,16 +160,6 @@
 
 .students-table__award-input:focus {
   outline: none;
-  border-bottom-color: var(--color-brand);
-}
-
-.students-table__award-field--invalid .students-table__award-input,
-.students-table__award-field--invalid .students-table__award-input:focus {
-  border-bottom-color: var(--color-danger);
-}
-
-.students-table__award-field--invalid .students-table__award-input:focus {
-  box-shadow: var(--focus-ring);
 }
 
 .students-table__award-input:disabled {
@@ -145,7 +177,7 @@
   position: absolute;
   right: 0;
   top: 0;
-  bottom: 4px;
+  bottom: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -248,18 +280,19 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  color: var(--color-brand);
   padding: var(--space-1) var(--space-2);
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: inherit;
   font: inherit;
+  font-weight: var(--font-weight-bold);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
 
 .students-table__history:hover {
-  color: var(--color-brand);
+  color: var(--color-primary);
 }
 
 .students-table__history:focus-visible {

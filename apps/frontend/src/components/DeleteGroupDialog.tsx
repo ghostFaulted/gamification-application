@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { deleteGroup, deleteGroupErrorMessage } from '../api/groups';
 import { Alert, Dialog, Input } from './ui';
 import './DeleteGroupDialog.css';
+import { AlertCircleIcon } from './ui/icons';
 
 export interface DeleteGroupTarget {
   id: string;
@@ -64,6 +65,8 @@ export function DeleteGroupDialog({
     <Dialog
       open
       title="Usuń grupę"
+      icon={<AlertCircleIcon />}
+      iconTone="danger"
       confirmLabel="Usuń"
       confirmVariant="danger"
       confirmLoading={loading}
