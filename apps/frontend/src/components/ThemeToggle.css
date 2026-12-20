@@ -45,8 +45,8 @@
   transition: color 0.18s;
 }
 
-.theme-toggle:not(.theme-toggle--dark) .theme-toggle__icon:first-of-type,
-.theme-toggle--dark .theme-toggle__icon:last-of-type {
+.theme-toggle:not(.theme-toggle--dark) .theme-toggle__icon--sun,
+.theme-toggle--dark .theme-toggle__icon--moon {
   color: var(--color-text);
 }
 

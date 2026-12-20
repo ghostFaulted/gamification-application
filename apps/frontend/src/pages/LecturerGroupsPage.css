@@ -101,7 +101,7 @@
 
 .groups__list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(24rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(24rem, 100%), 1fr));
   align-items: stretch;
   gap: 20px;
   margin: 0;

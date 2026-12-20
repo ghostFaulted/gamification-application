@@ -155,6 +155,37 @@
   .app-header__nav-link svg {
     display: none;
   }
+
+  /* Narrow screens: brand, links and controls wrap onto extra rows instead of overflowing. */
+  .app-header {
+    flex-wrap: wrap;
+    padding-block: var(--space-2);
+    row-gap: var(--space-1);
+  }
+
+  .app-header__start {
+    flex-wrap: wrap;
+    align-self: auto;
+    gap: var(--space-1) var(--space-4);
+  }
+
+  .app-header__brand {
+    min-height: 40px;
+  }
+
+  .app-header__nav {
+    flex-wrap: wrap;
+  }
+
+  .app-header__nav-link {
+    min-height: 40px;
+    padding: 0 10px;
+  }
+
+  .app-header__user {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
 }
 
 @media (max-width: 480px) {

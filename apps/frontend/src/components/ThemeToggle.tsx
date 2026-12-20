@@ -25,10 +25,10 @@ export function ThemeToggle() {
       onClick={toggle}
     >
       <span className="theme-toggle__thumb" aria-hidden="true" />
-      <span className="theme-toggle__icon" aria-hidden="true">
+      <span className="theme-toggle__icon theme-toggle__icon--sun" aria-hidden="true">
         <SunIcon width={15} height={15} />
       </span>
-      <span className="theme-toggle__icon" aria-hidden="true">
+      <span className="theme-toggle__icon theme-toggle__icon--moon" aria-hidden="true">
         <MoonIcon width={15} height={15} />
       </span>
     </button>

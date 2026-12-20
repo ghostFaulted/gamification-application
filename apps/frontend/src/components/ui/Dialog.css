@@ -1,7 +1,10 @@
 .ui-dialog {
   width: min(28rem, calc(100vw - 2 * var(--space-6)));
+  max-height: calc(100dvh - 2 * var(--space-6));
   padding: 0;
-  overflow: hidden;
+  /* Tall dialogs scroll; the action bar stays visible at the bottom. */
+  overflow-x: hidden;
+  overflow-y: auto;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-xl);
   background: var(--color-surface);
@@ -45,6 +48,8 @@
 }
 
 .ui-dialog__actions {
+  position: sticky;
+  bottom: 0;
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;

@@ -19,10 +19,11 @@ export function readStoredTheme(): Theme | null {
 export function resolveInitialTheme(): Theme {
   const stored = readStoredTheme();
   if (stored) return stored;
-  if (typeof window.matchMedia === 'function') {
+  try {
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  } catch {
+    return 'light';
   }
-  return 'light';
 }
 
 export function currentTheme(): Theme {

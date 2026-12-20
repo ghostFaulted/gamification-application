@@ -372,12 +372,9 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
                     <UsersIcon width={14} height={14} />
                     {studentCountLabel(state.students.length)}
                   </li>
-                  {state.group.description && <li className="chip">{state.group.description}</li>}
                 </ul>
                 {state.group.description && (
-                  <p className="group-view__description group-view__description--text">
-                    {state.group.description}
-                  </p>
+                  <p className="group-view__description">{state.group.description}</p>
                 )}
               </div>
             </div>

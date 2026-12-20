@@ -71,13 +71,27 @@
 }
 
 .group-view__chips .chip {
-  height: 24px;
+  height: auto;
+  min-height: 24px;
+  max-width: 100%;
+  padding-block: 2px;
   background: var(--color-surface);
+  /* Long course names wrap instead of overflowing. */
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.group-view__description {
+  max-width: 60rem;
+  margin: var(--space-3) 0 0;
+  font: var(--font-body-s);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 /* The chips repeat the meta line visually; the text stays available to assistive technology. */
-.group-view__meta--text,
-.group-view__description--text {
+.group-view__meta--text {
   position: absolute;
   width: 1px;
   height: 1px;

@@ -7,12 +7,18 @@
     <script>
       // Set the theme before first paint (no flash): saved choice, else system preference.
       (function () {
-        var theme = 'light';
+        var theme = null;
         try {
           var saved = localStorage.getItem('gamification-theme');
           if (saved === 'light' || saved === 'dark') theme = saved;
-          else if (window.matchMedia('(prefers-color-scheme: dark)').matches) theme = 'dark';
         } catch (e) {}
+        if (!theme) {
+          try {
+            theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          } catch (e) {
+            theme = 'light';
+          }
+        }
         document.documentElement.dataset.theme = theme;
       })();
     </script>
