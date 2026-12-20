@@ -43,6 +43,7 @@ export function DeleteActivityDialog({
       title="Usuń aktywność"
       confirmLabel="Usuń"
       confirmVariant="danger"
+      focusCancel
       confirmLoading={loading}
       onCancel={onCancel}
       onConfirm={() => void confirm()}
