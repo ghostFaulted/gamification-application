@@ -47,6 +47,11 @@ type Notice = { type: 'success' | 'info' | 'error'; lines: string[] };
 
 const selectionLimitMessage = `Możesz zaznaczyć maksymalnie ${MAX_BULK_ACTIVITY_AWARDS} studentów naraz.`;
 
+function retainSelectedStudents(students: GroupStudentDto[], selected: ReadonlySet<string>) {
+  const remaining = students.filter((student) => selected.has(student.id));
+  return remaining.length === selected.size ? selected : new Set(remaining.map(({ id }) => id));
+}
+
 /** Enter inside per-student edit controls must not trigger the dialog's "Przyznaj". */
 function stopEnter(event: KeyboardEvent<HTMLElement>) {
   if (event.key === 'Enter') event.stopPropagation();
@@ -102,6 +107,7 @@ export function ActivityGradingDialog({
       .then(([students, awards]) => {
         if (controller.signal.aborted || version !== dataVersion.current) return;
         setData({ status: 'ready', students, awards });
+        setSelected((current) => retainSelectedStudents(students, current));
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted || version !== dataVersion.current) return;
@@ -120,6 +126,7 @@ export function ActivityGradingDialog({
       ]);
       if (version !== dataVersion.current) return;
       setData({ status: 'ready', students, awards });
+      setSelected((current) => retainSelectedStudents(students, current));
     } catch {
       if (requireFreshList && version === dataVersion.current) {
         setData({
@@ -189,7 +196,7 @@ export function ActivityGradingDialog({
       dataVersion.current += 1;
       setNotice({
         type: bulkAwardSkipped(report) ? 'info' : 'success',
-        lines: bulkAwardSummary(report),
+        lines: bulkAwardSummary(report, activity.rewardType),
       });
       setSelected(new Set());
       onAwardsChanged();

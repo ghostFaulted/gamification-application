@@ -507,32 +507,51 @@ describe('ActivityGradingDialog edge cases (SCRUM-146)', () => {
     expect(calls(fetchMock, 'POST', AWARDS_URL)).toHaveLength(0);
   });
 
-  it('blocks adding a 501st selection when a refresh adds a student to the group', async () => {
-    const { fetchMock } = await renderDialog(
-      routes([() => jsonResponse(200, [award(1, 'student1', null)]), () => jsonResponse(200, [])], {
-        ['GET ' + STUDENTS_URL]: [
-          () => jsonResponse(200, largeGroup.slice(0, 500)),
-          () => jsonResponse(200, largeGroup),
-        ],
-        ['DELETE ' + AWARDS_URL + '/s1']: [() => new Response(null, { status: 204 })],
-      }),
-    );
-    await screen.findByRole('checkbox', { name: 'student500' });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Zaznacz wszystkich' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Cofnij nagrodę studenta student1' }));
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Potwierdź cofnięcie nagrody studenta student1' }),
-    );
-    const last = (await screen.findByRole('checkbox', { name: 'student501' })) as HTMLInputElement;
-    await waitFor(() => expect(last.matches(':disabled')).toBe(false));
+  it.each([
+    { change: 'adds a student', refreshedGroup: largeGroup, canSelect: false },
+    { change: 'replaces a selected student', refreshedGroup: largeGroup.slice(1), canSelect: true },
+  ])(
+    'updates the selection limit when a refresh $change',
+    async ({ refreshedGroup, canSelect }) => {
+      const { fetchMock } = await renderDialog(
+        routes(
+          [() => jsonResponse(200, [award(1, 'student1', null)]), () => jsonResponse(200, [])],
+          {
+            ['GET ' + STUDENTS_URL]: [
+              () => jsonResponse(200, largeGroup.slice(0, 500)),
+              () => jsonResponse(200, refreshedGroup),
+            ],
+            ['DELETE ' + AWARDS_URL + '/s1']: [() => new Response(null, { status: 204 })],
+          },
+        ),
+      );
+      await screen.findByRole('checkbox', { name: 'student500' });
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Zaznacz wszystkich' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Cofnij nagrodę studenta student1' }));
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Potwierdź cofnięcie nagrody studenta student1' }),
+      );
+      const last = (await screen.findByRole('checkbox', {
+        name: 'student501',
+      })) as HTMLInputElement;
+      await waitFor(() => expect(last.matches(':disabled')).toBe(false));
 
-    fireEvent.click(last);
-    expect(last.checked).toBe(false);
-    expect(screen.getByRole('alert').textContent).toBe(
-      'Możesz zaznaczyć maksymalnie 500 studentów naraz.',
-    );
-    expect(calls(fetchMock, 'POST', AWARDS_URL)).toHaveLength(0);
-  });
+      fireEvent.click(last);
+      expect(last.checked).toBe(canSelect);
+      if (canSelect) {
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(
+          (screen.getByRole('checkbox', { name: 'Zaznacz wszystkich' }) as HTMLInputElement)
+            .checked,
+        ).toBe(true);
+      } else {
+        expect(screen.getByRole('alert').textContent).toBe(
+          'Możesz zaznaczyć maksymalnie 500 studentów naraz.',
+        );
+      }
+      expect(calls(fetchMock, 'POST', AWARDS_URL)).toHaveLength(0);
+    },
+  );
 
   it('"Zaznacz wszystkich" selects everyone, a second click clears the selection', async () => {
     const { fetchMock } = await renderDialog(routes([() => jsonResponse(200, [])]));
