@@ -72,24 +72,66 @@ describe('student points repository queries', () => {
     expect(params).toEqual([STUDENT_ID, STUDENT_ID, STUDENT_ID]);
   });
 
-  it('merges manual transactions and activity awards (badge as 0) chronologically', async () => {
+  it('reads student history with one UNION ALL query sorted in PostgreSQL', async () => {
+    // Rows in UNION column order: id, group_id, student_id, source, amount, comment,
+    // awarded_by, awarded_by_login, created_at, activity_id, activity_name, badge_name.
     const { database, queries } = createRecordingDb([
       [
-        ['t1', 'g1', '2.50', 'Lab 1', 'l1', 'lecturer1', '2026-11-20T10:00:00.000Z'],
-        ['t2', 'g1', '-0.50', null, null, null, '2026-11-20T12:00:00.000Z'],
-      ],
-      [
-        ['a1', 'g1', '4', 'l1', 'lecturer1', '2026-11-20T11:00:00.000Z', 'act1', 'Kartkówka', null],
+        [
+          't1',
+          'g1',
+          STUDENT_ID,
+          'manual',
+          '2.50',
+          'Lab 1',
+          'l1',
+          'lecturer1',
+          '2026-11-20T10:00:00.000Z',
+          null,
+          null,
+          null,
+        ],
+        [
+          'a1',
+          'g1',
+          STUDENT_ID,
+          'activity',
+          '4.00',
+          null,
+          'l1',
+          'lecturer1',
+          '2026-11-20T11:00:00.000Z',
+          'act1',
+          'Kartkówka',
+          null,
+        ],
         [
           'a2',
           'g1',
+          STUDENT_ID,
+          'activity',
           '0',
+          null,
           'l1',
           'lecturer1',
           '2026-11-20T12:00:00.000Z',
           'act2',
           'Odznaka',
           'Pionier',
+        ],
+        [
+          't2',
+          'g1',
+          STUDENT_ID,
+          'manual',
+          '-0.50',
+          null,
+          null,
+          null,
+          '2026-11-20T12:00:00.000Z',
+          null,
+          null,
+          null,
         ],
       ],
     ]);
@@ -123,36 +165,111 @@ describe('student points repository queries', () => {
         activityName: 'Kartkówka',
         badgeName: null,
       },
-      // Same timestamp as t2: tie broken by id like ORDER BY created_at, id.
       expect.objectContaining({ id: 'a2', source: 'activity', amount: 0, badgeName: 'Pionier' }),
       expect.objectContaining({ id: 't2', source: 'manual', amount: -0.5, awardedByLogin: null }),
     ]);
 
-    expect(queries).toHaveLength(2);
-    expect(queries[0].text).toContain('inner join "group_students"');
-    expect(queries[0].params).toEqual([STUDENT_ID]);
-    // Awards are limited to groups the student is still enrolled in.
-    expect(queries[1].text).toContain('from "activity_awards"');
-    expect(queries[1].text).toContain(
+    expect(queries).toHaveLength(1);
+    const { text, params } = queries[0];
+    expect(text).toContain(') union all (');
+    expect(text).toMatch(/\) order by "created_at" asc, "id" asc\s*$/);
+    expect(text).toContain(
+      'coalesce("activity_awards"."override_points", "group_activities"."points", 0)',
+    );
+    // Both branches are limited to groups the student is still enrolled in.
+    expect(text).toContain(
+      'inner join "group_students" on ("group_students"."group_id" = "point_transactions"."group_id" and "group_students"."student_id" = "point_transactions"."student_id")',
+    );
+    expect(text).toContain(
       'inner join "group_students" on ("group_students"."group_id" = "group_activities"."group_id" and "group_students"."student_id" = "activity_awards"."student_id")',
     );
-    expect(queries[1].params).toEqual([STUDENT_ID]);
+    expect(text).toContain('where "point_transactions"."student_id" = $1');
+    expect(text).toContain('where "activity_awards"."student_id" = $2');
+    expect(params).toEqual([STUDENT_ID, STUDENT_ID]);
   });
 
-  it('reads group history from both tables filtered by group', async () => {
-    const { database, queries } = createRecordingDb([
-      [['t1', STUDENT_ID, '1.00', null, 'l1', 'lecturer1', '2026-11-20T10:00:00.000Z']],
-      [['a1', STUDENT_ID, '5', null, null, '2026-11-20T09:00:00.000Z', 'act1', 'Lab', null]],
+  it('keeps the database order of entries from the same millisecond', async () => {
+    // PostgreSQL ordered these by microseconds; a JS re-sort by (ms, id) would swap them.
+    const row = (id: string, source: string) => [
+      id,
+      GROUP_ID,
+      STUDENT_ID,
+      source,
+      '1.00',
+      null,
+      null,
+      null,
+      '2026-11-20T10:00:00.000Z',
+      null,
+      null,
+      null,
+    ];
+    const { database } = createRecordingDb([
+      [
+        row('ffffffff-ffff-4fff-8fff-ffffffffffff', 'manual'),
+        row('00000000-0000-4000-8000-000000000001', 'activity'),
+      ],
     ]);
 
     const history = await findGroupPointTransactions(GROUP_ID, database);
 
-    expect(history.map((row) => [row.id, row.source, row.amount])).toEqual([
-      ['a1', 'activity', 5],
-      ['t1', 'manual', 1],
+    expect(history.map((entry) => entry.id)).toEqual([
+      'ffffffff-ffff-4fff-8fff-ffffffffffff',
+      '00000000-0000-4000-8000-000000000001',
     ]);
-    expect(queries[1].text).toContain('where "group_activities"."group_id" = $1');
-    expect(queries.map((query) => query.params)).toEqual([[GROUP_ID], [GROUP_ID]]);
+  });
+
+  it('reads group history with one UNION ALL query filtered by group in both branches', async () => {
+    const { database, queries } = createRecordingDb([
+      [
+        [
+          'a1',
+          GROUP_ID,
+          STUDENT_ID,
+          'activity',
+          '5.00',
+          null,
+          null,
+          null,
+          '2026-11-20T09:00:00.000Z',
+          'act1',
+          'Lab',
+          null,
+        ],
+        [
+          't1',
+          GROUP_ID,
+          STUDENT_ID,
+          'manual',
+          '1.00',
+          null,
+          'l1',
+          'lecturer1',
+          '2026-11-20T10:00:00.000Z',
+          null,
+          null,
+          null,
+        ],
+      ],
+    ]);
+
+    const history = await findGroupPointTransactions(GROUP_ID, database);
+
+    expect(history.map((entry) => [entry.id, entry.studentId, entry.source, entry.amount])).toEqual(
+      [
+        ['a1', STUDENT_ID, 'activity', 5],
+        ['t1', STUDENT_ID, 'manual', 1],
+      ],
+    );
+    expect(history[0]).not.toHaveProperty('groupId');
+    expect(queries).toHaveLength(1);
+    const { text, params } = queries[0];
+    expect(text).toContain(') union all (');
+    expect(text).not.toContain('group_students');
+    expect(text).toContain('where "point_transactions"."group_id" = $1');
+    expect(text).toContain('where "group_activities"."group_id" = $2');
+    expect(text).toMatch(/\) order by "created_at" asc, "id" asc\s*$/);
+    expect(params).toEqual([GROUP_ID, GROUP_ID]);
   });
 
   it('returns empty snapshot without hitting DB when studentId is not a valid UUID', async () => {
