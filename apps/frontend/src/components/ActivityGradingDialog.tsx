@@ -95,7 +95,13 @@ export function ActivityGradingDialog({
     if (busy || focusRow.current === null) return;
     document.getElementById('grading-select-' + focusRow.current)?.focus();
     focusRow.current = null;
-  }, [busy]);
+  }, [busy, revokeTarget]);
+
+  function applyRoster(students: GroupStudentDto[], awards: ActivityAwardDto[]) {
+    setData({ status: 'ready', students, awards });
+    setSelected((current) => retainSelectedStudents(students, current));
+    setSelectionError(null);
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -106,8 +112,7 @@ export function ActivityGradingDialog({
     ])
       .then(([students, awards]) => {
         if (controller.signal.aborted || version !== dataVersion.current) return;
-        setData({ status: 'ready', students, awards });
-        setSelected((current) => retainSelectedStudents(students, current));
+        applyRoster(students, awards);
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted || version !== dataVersion.current) return;
@@ -125,8 +130,7 @@ export function ActivityGradingDialog({
         fetchActivityAwards(groupId, activity.id),
       ]);
       if (version !== dataVersion.current) return;
-      setData({ status: 'ready', students, awards });
-      setSelected((current) => retainSelectedStudents(students, current));
+      applyRoster(students, awards);
     } catch {
       if (requireFreshList && version === dataVersion.current) {
         setData({
@@ -273,6 +277,11 @@ export function ActivityGradingDialog({
     }
   }
 
+  function closeRevokeConfirmation(studentId: string) {
+    focusRow.current = studentId;
+    setRevokeTarget(null);
+  }
+
   async function revoke(award: ActivityAwardDto) {
     if (busy) return;
     setNotice(null);
@@ -296,8 +305,7 @@ export function ActivityGradingDialog({
     } catch (error) {
       setNotice({ type: 'error', lines: [activityAwardErrorMessage(error, 'delete')] });
     } finally {
-      focusRow.current = award.studentId;
-      setRevokeTarget(null);
+      closeRevokeConfirmation(award.studentId);
       setBusyStudentId(null);
       onAwardsChanged();
       await reloadData();
@@ -497,7 +505,7 @@ export function ActivityGradingDialog({
                                 autoFocus
                                 aria-label={'Anuluj cofnięcie nagrody studenta ' + student.login}
                                 disabled={busyStudentId === student.id}
-                                onClick={() => setRevokeTarget(null)}
+                                onClick={() => closeRevokeConfirmation(student.id)}
                               >
                                 Anuluj
                               </Button>
