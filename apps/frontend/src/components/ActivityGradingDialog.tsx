@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { MAX_BULK_ACTIVITY_AWARDS } from '@gamification/shared';
 import type {
   ActivityAwardDto,
   BulkActivityAwardReport,
@@ -44,6 +45,13 @@ type DataState =
 
 type Notice = { type: 'success' | 'info' | 'error'; lines: string[] };
 
+const selectionLimitMessage = `Możesz zaznaczyć maksymalnie ${MAX_BULK_ACTIVITY_AWARDS} studentów naraz.`;
+
+function retainSelectedStudents(students: GroupStudentDto[], selected: ReadonlySet<string>) {
+  const remaining = students.filter((student) => selected.has(student.id));
+  return remaining.length === selected.size ? selected : new Set(remaining.map(({ id }) => id));
+}
+
 /** Enter inside per-student edit controls must not trigger the dialog's "Przyznaj". */
 function stopEnter(event: KeyboardEvent<HTMLElement>) {
   if (event.key === 'Enter') event.stopPropagation();
@@ -80,7 +88,20 @@ export function ActivityGradingDialog({
   // Incremented whenever awards change locally, so a reload started earlier cannot
   // overwrite the newer state.
   const dataVersion = useRef(0);
+  const focusRow = useRef<string | null>(null);
   const busy = submitting || busyStudentId !== null;
+
+  useEffect(() => {
+    if (busy || focusRow.current === null) return;
+    document.getElementById('grading-select-' + focusRow.current)?.focus();
+    focusRow.current = null;
+  }, [busy, revokeTarget]);
+
+  function applyRoster(students: GroupStudentDto[], awards: ActivityAwardDto[]) {
+    setData({ status: 'ready', students, awards });
+    setSelected((current) => retainSelectedStudents(students, current));
+    setSelectionError(null);
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -91,7 +112,7 @@ export function ActivityGradingDialog({
     ])
       .then(([students, awards]) => {
         if (controller.signal.aborted || version !== dataVersion.current) return;
-        setData({ status: 'ready', students, awards });
+        applyRoster(students, awards);
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted || version !== dataVersion.current) return;
@@ -100,8 +121,8 @@ export function ActivityGradingDialog({
     return () => controller.abort();
   }, [groupId, activity.id, attempt]);
 
-  /** Reloads students and awards after a change; keeps the current data if the reload fails. */
-  async function reloadData() {
+  /** Single-row changes are already reflected locally. Bulk results require a fresh list. */
+  async function reloadData(requireFreshList = false) {
     const version = dataVersion.current;
     try {
       const [students, awards] = await Promise.all([
@@ -109,9 +130,14 @@ export function ActivityGradingDialog({
         fetchActivityAwards(groupId, activity.id),
       ]);
       if (version !== dataVersion.current) return;
-      setData({ status: 'ready', students, awards });
+      applyRoster(students, awards);
     } catch {
-      // The change itself succeeded; the list may be slightly stale until the dialog reopens.
+      if (requireFreshList && version === dataVersion.current) {
+        setData({
+          status: 'error',
+          message: 'Nie udało się odświeżyć listy po ocenieniu. Spróbuj ponownie pobrać wyniki.',
+        });
+      }
     }
   }
 
@@ -121,6 +147,10 @@ export function ActivityGradingDialog({
   }
 
   function toggleStudent(studentId: string) {
+    if (!selected.has(studentId) && selected.size >= MAX_BULK_ACTIVITY_AWARDS) {
+      setSelectionError(selectionLimitMessage);
+      return;
+    }
     setSelected((current) => {
       const next = new Set(current);
       if (next.has(studentId)) next.delete(studentId);
@@ -131,6 +161,10 @@ export function ActivityGradingDialog({
   }
 
   function toggleAll(students: GroupStudentDto[]) {
+    if (students.length > MAX_BULK_ACTIVITY_AWARDS) {
+      setSelectionError(selectionLimitMessage);
+      return;
+    }
     setSelected((current) =>
       current.size === students.length ? new Set() : new Set(students.map((s) => s.id)),
     );
@@ -161,21 +195,30 @@ export function ActivityGradingDialog({
       const report: BulkActivityAwardReport = await awardActivity(groupId, activity.id, {
         studentIds,
         overridePoints,
-        overwriteExisting: overwrite,
+        overwriteExisting: isPoints && overwrite,
       });
       dataVersion.current += 1;
       setNotice({
         type: bulkAwardSkipped(report) ? 'info' : 'success',
-        lines: bulkAwardSummary(report),
+        lines: bulkAwardSummary(report, activity.rewardType),
       });
       setSelected(new Set());
       onAwardsChanged();
-      await reloadData();
+      await reloadData(true);
     } catch (error) {
       setNotice({ type: 'error', lines: [activityAwardErrorMessage(error, 'award')] });
     } finally {
       setSubmitting(false);
     }
+  }
+
+  function clearEdit(studentId: string) {
+    setEditTexts((prev) => {
+      const next = { ...prev };
+      delete next[studentId];
+      return next;
+    });
+    setEditErrors((prev) => ({ ...prev, [studentId]: '' }));
   }
 
   function editTextOf(award: ActivityAwardDto): string {
@@ -211,11 +254,7 @@ export function ActivityGradingDialog({
             }
           : current,
       );
-      setEditTexts((prev) => {
-        const next = { ...prev };
-        delete next[award.studentId];
-        return next;
-      });
+      clearEdit(award.studentId);
       setNotice({
         type: 'success',
         lines: [
@@ -233,8 +272,14 @@ export function ActivityGradingDialog({
       onAwardsChanged();
       await reloadData();
     } finally {
+      if (reset) focusRow.current = award.studentId;
       setBusyStudentId(null);
     }
+  }
+
+  function closeRevokeConfirmation(studentId: string) {
+    focusRow.current = studentId;
+    setRevokeTarget(null);
   }
 
   async function revoke(award: ActivityAwardDto) {
@@ -243,6 +288,7 @@ export function ActivityGradingDialog({
     setBusyStudentId(award.studentId);
     try {
       await deleteActivityAward(groupId, activity.id, award.studentId);
+      clearEdit(award.studentId);
       dataVersion.current += 1;
       setData((current) =>
         current.status === 'ready'
@@ -259,7 +305,7 @@ export function ActivityGradingDialog({
     } catch (error) {
       setNotice({ type: 'error', lines: [activityAwardErrorMessage(error, 'delete')] });
     } finally {
-      setRevokeTarget(null);
+      closeRevokeConfirmation(award.studentId);
       setBusyStudentId(null);
       onAwardsChanged();
       await reloadData();
@@ -330,22 +376,24 @@ export function ActivityGradingDialog({
               hint={
                 'Domyślnie wartość bazowa aktywności (' +
                 formatActivityPoints(activity.points ?? 0) +
-                ' pkt). Możesz ją zmienić.'
+                ' pkt). Jeśli wpiszesz tę wartość, ocena będzie się zmieniać wraz z wartością bazową.'
               }
               disabled={busy}
               autoFocus
             />
           )}
 
-          <label className="grading__checkbox">
-            <input
-              type="checkbox"
-              checked={overwrite}
-              disabled={busy}
-              onChange={(event) => setOverwrite(event.target.checked)}
-            />
-            Nadpisz istniejące oceny
-          </label>
+          {isPoints && (
+            <label className="grading__checkbox">
+              <input
+                type="checkbox"
+                checked={overwrite}
+                disabled={busy}
+                onChange={(event) => setOverwrite(event.target.checked)}
+              />
+              Nadpisz istniejące oceny
+            </label>
+          )}
 
           {students.length === 0 ? (
             <p className="grading__empty">W grupie nie ma studentów do ocenienia.</p>
@@ -372,6 +420,7 @@ export function ActivityGradingDialog({
                         <label className="grading__checkbox">
                           <input
                             type="checkbox"
+                            id={'grading-select-' + student.id}
                             checked={selected.has(student.id)}
                             onChange={() => toggleStudent(student.id)}
                           />
@@ -453,9 +502,10 @@ export function ActivityGradingDialog({
                               </Button>
                               <Button
                                 variant="secondary"
+                                autoFocus
                                 aria-label={'Anuluj cofnięcie nagrody studenta ' + student.login}
                                 disabled={busyStudentId === student.id}
-                                onClick={() => setRevokeTarget(null)}
+                                onClick={() => closeRevokeConfirmation(student.id)}
                               >
                                 Anuluj
                               </Button>

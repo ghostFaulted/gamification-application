@@ -61,7 +61,10 @@ export function awardValueLabel(
 }
 
 /** Polish summary of a bulk award response, one line per non-empty group of students. */
-export function bulkAwardSummary(report: BulkActivityAwardReport): string[] {
+export function bulkAwardSummary(
+  report: BulkActivityAwardReport,
+  rewardType: GroupActivityDto['rewardType'],
+): string[] {
   const lines: string[] = [];
   lines.push('Przyznano nagrodę: ' + report.awardedLogins.length + '.');
   if (report.updatedLogins.length > 0) {
@@ -79,7 +82,10 @@ export function bulkAwardSummary(report: BulkActivityAwardReport): string[] {
         report.alreadyAwardedLogins.length +
         '): ' +
         report.alreadyAwardedLogins.join(', ') +
-        '. Zaznacz „Nadpisz istniejące oceny”, aby zmienić ich ocenę.',
+        '.' +
+        (rewardType === 'points'
+          ? ' Zaznacz „Nadpisz istniejące oceny”, aby zmienić ich ocenę.'
+          : ''),
     );
   }
   if (report.notInGroupLogins.length > 0) {

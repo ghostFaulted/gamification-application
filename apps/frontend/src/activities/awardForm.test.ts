@@ -86,7 +86,7 @@ describe('bulkAwardSummary', () => {
       alreadyAwardedLogins: [],
       notInGroupLogins: [],
     };
-    expect(bulkAwardSummary(allOk)).toEqual(['Przyznano nagrodę: 2.']);
+    expect(bulkAwardSummary(allOk, 'points')).toEqual(['Przyznano nagrodę: 2.']);
     expect(bulkAwardSkipped(allOk)).toBe(false);
 
     const mixed = {
@@ -95,11 +95,26 @@ describe('bulkAwardSummary', () => {
       alreadyAwardedLogins: ['bartek'],
       notInGroupLogins: ['celina'],
     };
-    const lines = bulkAwardSummary(mixed);
+    const lines = bulkAwardSummary(mixed, 'points');
     expect(lines).toHaveLength(4);
     expect(lines[1]).toBe('Nadpisano istniejące nagrody (1): ola.');
     expect(lines[2]).toContain('Już mieli nagrodę, bez zmian (1): bartek.');
+    expect(lines[2]).toContain('Zaznacz „Nadpisz istniejące oceny”');
     expect(lines[3]).toBe('Nie należą już do grupy (1): celina.');
     expect(bulkAwardSkipped(mixed)).toBe(true);
+  });
+
+  it('reports existing badges without suggesting that they can be overwritten', () => {
+    expect(
+      bulkAwardSummary(
+        {
+          awardedLogins: [],
+          updatedLogins: [],
+          alreadyAwardedLogins: ['bartek'],
+          notInGroupLogins: [],
+        },
+        'badge',
+      ),
+    ).toEqual(['Przyznano nagrodę: 0.', 'Już mieli nagrodę, bez zmian (1): bartek.']);
   });
 });
