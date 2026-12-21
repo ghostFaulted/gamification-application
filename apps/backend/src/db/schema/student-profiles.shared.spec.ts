@@ -6,8 +6,10 @@ import {
   NICKNAME_MIN_LENGTH,
   NICKNAME_PATTERN,
 } from '@gamification/shared';
-import { getTableConfig } from 'drizzle-orm/pg-core';
+import { getTableConfig, PgDialect } from 'drizzle-orm/pg-core';
 import { studentProfiles } from './student-profiles.js';
+
+const dialect = new PgDialect({ casing: 'snake_case' });
 
 describe('student profile limits from @gamification/shared', () => {
   it('fit the student_profiles columns and the nickname check constraint', () => {
@@ -15,7 +17,11 @@ describe('student profile limits from @gamification/shared', () => {
 
     expect(columns.get('nickname')?.getSQLType()).toBe(`varchar(${NICKNAME_MAX_LENGTH})`);
     expect(columns.get('avatarId')?.getSQLType()).toBe(`varchar(${AVATAR_ID_MAX_LENGTH})`);
-    expect(NICKNAME_MIN_LENGTH).toBe(3);
+    const [nicknameCheck] = getTableConfig(studentProfiles).checks;
+    const checkSql = dialect.sqlToQuery(nicknameCheck.value).sql;
+    const minLength = /char_length\(.*?\) >= (\d+)/.exec(checkSql)?.[1];
+    expect(minLength).toBeDefined();
+    expect(Number(minLength)).toBe(NICKNAME_MIN_LENGTH);
     for (const id of AVATAR_IDS) {
       expect(id.length).toBeLessThanOrEqual(AVATAR_ID_MAX_LENGTH);
     }
