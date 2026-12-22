@@ -14,6 +14,7 @@ import {
   CourseHasGroupsError,
   DuplicateCourseCodeError,
   GroupsRepository,
+  GamificationRepository,
   UsersRepository,
   resolveActivityRewardUpdate,
   type ActivityAwardRecord,
@@ -48,6 +49,8 @@ import {
   type User,
   type UserSummary,
   type StudentPointsSnapshot,
+  type StudentProfileRecord,
+  type UpsertStudentProfileData,
 } from '../src/db';
 import { setupApp } from '../src/setup-app';
 
@@ -605,6 +608,32 @@ class FakeGroupsRepository extends GroupsRepository {
   }
 }
 
+class FakeGamificationRepository extends GamificationRepository {
+  private profiles = new Map<string, StudentProfileRecord>();
+
+  reset(): void {
+    this.profiles = new Map();
+  }
+
+  async findStudentProfileByUserId(userId: string): Promise<StudentProfileRecord | null> {
+    return this.profiles.get(userId) ?? null;
+  }
+
+  async upsertStudentProfile(
+    userId: string,
+    data: UpsertStudentProfileData,
+  ): Promise<StudentProfileRecord> {
+    const saved: StudentProfileRecord = {
+      userId,
+      nickname: data.nickname,
+      avatarId: data.avatarId,
+      updatedAt: new Date(),
+    };
+    this.profiles.set(userId, saved);
+    return saved;
+  }
+}
+
 interface RouteCase {
   /** Route as registered in the app, e.g. "PATCH /api/groups/:id". */
   route: string;
@@ -736,6 +765,16 @@ const ROUTES: RouteCase[] = [
   {
     route: 'GET /api/student/points',
     send: (r) => r.get('/api/student/points'),
+    expected: { anonymous: 401, student: 200, lecturer: 403, admin: 403 },
+  },
+  {
+    route: 'GET /api/student/profile',
+    send: (r) => r.get('/api/student/profile'),
+    expected: { anonymous: 401, student: 200, lecturer: 403, admin: 403 },
+  },
+  {
+    route: 'PATCH /api/student/profile',
+    send: (r) => r.patch('/api/student/profile').send({ nickname: 'AlaKot' }),
     expected: { anonymous: 401, student: 200, lecturer: 403, admin: 403 },
   },
   {
@@ -871,6 +910,7 @@ describe('Role-based access to every endpoint (e2e)', () => {
   let app: INestApplication;
   let tokenService: TokenService;
   let groups: FakeGroupsRepository;
+  let profiles: FakeGamificationRepository;
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
@@ -880,6 +920,8 @@ describe('Role-based access to every endpoint (e2e)', () => {
       .useClass(FakeUsersRepository)
       .overrideProvider(GroupsRepository)
       .useClass(FakeGroupsRepository)
+      .overrideProvider(GamificationRepository)
+      .useClass(FakeGamificationRepository)
       .compile();
 
     app = moduleRef.createNestApplication();
@@ -888,10 +930,12 @@ describe('Role-based access to every endpoint (e2e)', () => {
 
     tokenService = moduleRef.get(TokenService);
     groups = moduleRef.get(GroupsRepository) as FakeGroupsRepository;
+    profiles = moduleRef.get(GamificationRepository) as FakeGamificationRepository;
   });
 
   beforeEach(() => {
     groups.reset();
+    profiles.reset();
   });
 
   afterAll(async () => {
