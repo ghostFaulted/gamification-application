@@ -1,8 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { db } from './client.js';
+import { pointsTotalsCte } from './groups.repository.js';
 import {
   groupRanks,
+  groupStudents,
   studentProfiles,
   type GroupRank,
   type StudentProfile,
@@ -32,6 +34,16 @@ export interface UpdateGroupRankData {
   name?: string;
   minPoints?: number;
   didacticDescription?: string | null;
+}
+
+/** Internal leaderboard row. studentId is used only to mark isMe and to break ties. */
+export interface GroupProgressMemberRecord {
+  studentId: string;
+  assignedAt: Date;
+  displayNumber: number;
+  nickname: string | null;
+  avatarId: string | null;
+  pointsTotal: number;
 }
 
 export class DuplicateStudentNicknameError extends Error {
@@ -223,6 +235,33 @@ export async function deleteGroupRank(
   return deleted.length > 0;
 }
 
+export async function listGroupProgressMembers(
+  groupId: string,
+  database: AppDatabase = db,
+): Promise<GroupProgressMemberRecord[]> {
+  const totals = pointsTotalsCte(database, { groupId });
+  return database
+    .with(totals)
+    .select({
+      studentId: groupStudents.studentId,
+      assignedAt: groupStudents.assignedAt,
+      displayNumber:
+        sql<number>`row_number() over (order by ${groupStudents.assignedAt} asc, ${groupStudents.studentId} asc)`.mapWith(
+          Number,
+        ),
+      nickname: studentProfiles.nickname,
+      avatarId: studentProfiles.avatarId,
+      pointsTotal: sql<number>`coalesce(${totals.pointsTotal}, 0)`.mapWith(Number),
+    })
+    .from(groupStudents)
+    .leftJoin(studentProfiles, eq(studentProfiles.userId, groupStudents.studentId))
+    .leftJoin(
+      totals,
+      and(eq(totals.groupId, groupStudents.groupId), eq(totals.studentId, groupStudents.studentId)),
+    )
+    .where(eq(groupStudents.groupId, groupId));
+}
+
 export abstract class GamificationRepository {
   abstract findStudentProfileByUserId(userId: string): Promise<StudentProfileRecord | null>;
   abstract upsertStudentProfile(
@@ -237,6 +276,7 @@ export abstract class GamificationRepository {
     data: UpdateGroupRankData,
   ): Promise<GroupRankRecord | null>;
   abstract deleteGroupRank(groupId: string, rankId: string): Promise<boolean>;
+  abstract listGroupProgressMembers(groupId: string): Promise<GroupProgressMemberRecord[]>;
 }
 
 @Injectable()
@@ -270,5 +310,9 @@ export class DrizzleGamificationRepository extends GamificationRepository {
 
   deleteGroupRank(groupId: string, rankId: string): Promise<boolean> {
     return deleteGroupRank(groupId, rankId);
+  }
+
+  listGroupProgressMembers(groupId: string): Promise<GroupProgressMemberRecord[]> {
+    return listGroupProgressMembers(groupId);
   }
 }

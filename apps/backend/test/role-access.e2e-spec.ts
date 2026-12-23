@@ -53,6 +53,7 @@ import {
   type UpsertStudentProfileData,
   DuplicateGroupRankMinPointsError,
   type CreateGroupRankData,
+  type GroupProgressMemberRecord,
   type GroupRankRecord,
   type UpdateGroupRankData,
 } from '../src/db';
@@ -710,6 +711,22 @@ class FakeGamificationRepository extends GamificationRepository {
     }
     return this.ranks.delete(rankId);
   }
+
+  async listGroupProgressMembers(groupId: string): Promise<GroupProgressMemberRecord[]> {
+    if (groupId !== GROUP_ID) {
+      return [];
+    }
+    return [
+      {
+        studentId: MEMBER_STUDENT_ID,
+        assignedAt: new Date('2026-12-01T00:00:00.000Z'),
+        displayNumber: 1,
+        nickname: null,
+        avatarId: null,
+        pointsTotal: 0,
+      },
+    ];
+  }
 }
 
 interface RouteCase {
@@ -853,6 +870,11 @@ const ROUTES: RouteCase[] = [
   {
     route: 'PATCH /api/student/profile',
     send: (r) => r.patch('/api/student/profile').send({ nickname: 'AlaKot' }),
+    expected: { anonymous: 401, student: 200, lecturer: 403, admin: 403 },
+  },
+  {
+    route: 'GET /api/student/groups/:id/progress',
+    send: (r) => r.get(`/api/student/groups/${GROUP_ID}/progress`),
     expected: { anonymous: 401, student: 200, lecturer: 403, admin: 403 },
   },
   {
