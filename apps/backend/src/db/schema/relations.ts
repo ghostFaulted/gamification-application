@@ -3,6 +3,7 @@ import { activityAwards } from './activity-awards.js';
 import { activityTemplates } from './activity-templates.js';
 import { courses } from './courses.js';
 import { groupActivities } from './group-activities.js';
+import { groupRanks } from './group-ranks.js';
 import { groupStudents } from './group-students.js';
 import { groups } from './groups.js';
 import { pointTransactions } from './point-transactions.js';
@@ -49,6 +50,14 @@ export const groupsRelations = relations(groups, ({ one, many }) => ({
   students: many(groupStudents),
   activities: many(groupActivities),
   pointTransactions: many(pointTransactions),
+  ranks: many(groupRanks),
+}));
+
+export const groupRanksRelations = relations(groupRanks, ({ one }) => ({
+  group: one(groups, {
+    fields: [groupRanks.groupId],
+    references: [groups.id],
+  }),
 }));
 
 export const groupStudentsRelations = relations(groupStudents, ({ one }) => ({
