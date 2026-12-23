@@ -1,11 +1,17 @@
 import {
+  createGroupRank,
+  deleteGroupRank,
+  DuplicateGroupRankMinPointsError,
   DuplicateStudentNicknameError,
   findStudentProfileByUserId,
+  GROUP_RANKS_MIN_POINTS_UNIQUE,
+  listGroupRanks,
   STUDENT_PROFILE_NICKNAME_UNIQUE,
+  updateGroupRank,
   upsertStudentProfile,
   type UpsertStudentProfileData,
 } from './gamification.repository';
-import { studentProfiles } from './schema/index.js';
+import { groupRanks, studentProfiles } from './schema/index.js';
 import type { AppDatabase } from './users.repository';
 
 const USER_ID = '44444444-4444-4444-8444-444444444444';
@@ -122,5 +128,112 @@ describe('gamification.repository', () => {
     await expect(
       upsertStudentProfile(USER_ID, { nickname: 'AlaKot' }, database),
     ).rejects.toBeInstanceOf(DuplicateStudentNicknameError);
+  });
+});
+
+const GROUP_ID = '55555555-5555-4555-8555-555555555555';
+const RANK_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+const RANK_ROW = {
+  id: RANK_ID,
+  groupId: GROUP_ID,
+  name: 'Adept',
+  minPoints: 10,
+  didacticDescription: null,
+  createdAt: new Date('2026-12-23T00:00:00.000Z'),
+  updatedAt: new Date('2026-12-23T00:00:00.000Z'),
+};
+
+describe('gamification.repository group ranks', () => {
+  it('lists ranks of a group', async () => {
+    const database = {
+      select: () => ({
+        from: (table: unknown) => {
+          expect(table).toBe(groupRanks);
+          return {
+            where: () => ({
+              orderBy: async () => [RANK_ROW],
+            }),
+          };
+        },
+      }),
+    } as unknown as AppDatabase;
+
+    await expect(listGroupRanks(GROUP_ID, database)).resolves.toEqual([RANK_ROW]);
+  });
+
+  it('maps a duplicate minPoints unique violation to DuplicateGroupRankMinPointsError', async () => {
+    const database = {
+      insert: (table: unknown) => {
+        expect(table).toBe(groupRanks);
+        return {
+          values: () => ({
+            returning: async () => {
+              throw { code: '23505', constraint: GROUP_RANKS_MIN_POINTS_UNIQUE };
+            },
+          }),
+        };
+      },
+    } as unknown as AppDatabase;
+
+    await expect(
+      createGroupRank(
+        { groupId: GROUP_ID, name: 'Adept', minPoints: 10, didacticDescription: null },
+        database,
+      ),
+    ).rejects.toBeInstanceOf(DuplicateGroupRankMinPointsError);
+  });
+
+  it('updates only provided rank fields and returns null when the rank is missing', async () => {
+    let patch: unknown;
+    const database = {
+      update: (table: unknown) => {
+        expect(table).toBe(groupRanks);
+        return {
+          set: (values: unknown) => {
+            patch = values;
+            return {
+              where: () => ({
+                returning: async () => [{ ...RANK_ROW, name: 'Mistrz' }],
+              }),
+            };
+          },
+        };
+      },
+    } as unknown as AppDatabase;
+
+    await expect(updateGroupRank(GROUP_ID, RANK_ID, { name: 'Mistrz' }, database)).resolves.toEqual(
+      expect.objectContaining({ name: 'Mistrz' }),
+    );
+    expect(patch).toEqual(expect.objectContaining({ name: 'Mistrz' }));
+    expect(patch).not.toHaveProperty('minPoints');
+
+    const missing = {
+      update: () => ({
+        set: () => ({
+          where: () => ({
+            returning: async () => [],
+          }),
+        }),
+      }),
+    } as unknown as AppDatabase;
+    await expect(
+      updateGroupRank(GROUP_ID, RANK_ID, { name: 'Mistrz' }, missing),
+    ).resolves.toBeNull();
+  });
+
+  it('returns whether a rank in the group was deleted', async () => {
+    const database = {
+      delete: (table: unknown) => {
+        expect(table).toBe(groupRanks);
+        return {
+          where: () => ({
+            returning: async () => [{ id: RANK_ID }],
+          }),
+        };
+      },
+    } as unknown as AppDatabase;
+
+    await expect(deleteGroupRank(GROUP_ID, RANK_ID, database)).resolves.toBe(true);
   });
 });

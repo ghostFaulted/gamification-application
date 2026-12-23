@@ -51,6 +51,10 @@ import {
   type StudentPointsSnapshot,
   type StudentProfileRecord,
   type UpsertStudentProfileData,
+  DuplicateGroupRankMinPointsError,
+  type CreateGroupRankData,
+  type GroupRankRecord,
+  type UpdateGroupRankData,
 } from '../src/db';
 import { setupApp } from '../src/setup-app';
 
@@ -88,6 +92,7 @@ const GROUP_ID = '55555555-5555-4555-8555-555555555555';
 const ACTIVITY_ID = '88888888-8888-4888-8888-888888888888';
 const TEMPLATE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const MEMBER_STUDENT_ID = STUDENT.id;
+const RANK_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
 type Actor = 'anonymous' | Role;
 const ACTORS: Actor[] = ['anonymous', 'student', 'lecturer', 'admin'];
@@ -610,9 +615,25 @@ class FakeGroupsRepository extends GroupsRepository {
 
 class FakeGamificationRepository extends GamificationRepository {
   private profiles = new Map<string, StudentProfileRecord>();
+  private ranks = new Map<string, GroupRankRecord>();
 
   reset(): void {
     this.profiles = new Map();
+    const now = new Date();
+    this.ranks = new Map([
+      [
+        RANK_ID,
+        {
+          id: RANK_ID,
+          groupId: GROUP_ID,
+          name: 'Adept',
+          minPoints: 0,
+          didacticDescription: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
+    ]);
   }
 
   async findStudentProfileByUserId(userId: string): Promise<StudentProfileRecord | null> {
@@ -632,6 +653,62 @@ class FakeGamificationRepository extends GamificationRepository {
     };
     this.profiles.set(userId, saved);
     return saved;
+  }
+
+  async listGroupRanks(groupId: string): Promise<GroupRankRecord[]> {
+    return [...this.ranks.values()]
+      .filter((rank) => rank.groupId === groupId)
+      .sort((a, b) => a.minPoints - b.minPoints || a.id.localeCompare(b.id));
+  }
+
+  async createGroupRank(data: CreateGroupRankData): Promise<GroupRankRecord> {
+    if (
+      [...this.ranks.values()].some(
+        (rank) => rank.groupId === data.groupId && rank.minPoints === data.minPoints,
+      )
+    ) {
+      throw new DuplicateGroupRankMinPointsError();
+    }
+    const now = new Date();
+    const created: GroupRankRecord = {
+      id: randomUUID(),
+      ...data,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.ranks.set(created.id, created);
+    return created;
+  }
+
+  async updateGroupRank(
+    groupId: string,
+    rankId: string,
+    data: UpdateGroupRankData,
+  ): Promise<GroupRankRecord | null> {
+    const current = this.ranks.get(rankId);
+    if (!current || current.groupId !== groupId) {
+      return null;
+    }
+    const nextMinPoints = data.minPoints ?? current.minPoints;
+    if (
+      [...this.ranks.values()].some(
+        (rank) =>
+          rank.groupId === groupId && rank.id !== rankId && rank.minPoints === nextMinPoints,
+      )
+    ) {
+      throw new DuplicateGroupRankMinPointsError();
+    }
+    const updated: GroupRankRecord = { ...current, ...data, updatedAt: new Date() };
+    this.ranks.set(rankId, updated);
+    return updated;
+  }
+
+  async deleteGroupRank(groupId: string, rankId: string): Promise<boolean> {
+    const current = this.ranks.get(rankId);
+    if (!current || current.groupId !== groupId) {
+      return false;
+    }
+    return this.ranks.delete(rankId);
   }
 }
 
@@ -779,6 +856,26 @@ const ROUTES: RouteCase[] = [
     expected: { anonymous: 401, student: 200, lecturer: 403, admin: 403 },
   },
   {
+    route: 'GET /api/groups/:id/ranks',
+    send: (r) => r.get(`/api/groups/${GROUP_ID}/ranks`),
+    expected: { ...STAFF_ONLY, lecturer: 200, admin: 200 },
+  },
+  {
+    route: 'POST /api/groups/:id/ranks',
+    send: (r) => r.post(`/api/groups/${GROUP_ID}/ranks`).send({ name: 'Mistrz', minPoints: 50 }),
+    expected: { ...STAFF_ONLY, lecturer: 201, admin: 201 },
+  },
+  {
+    route: 'PATCH /api/groups/:id/ranks/:rankId',
+    send: (r) => r.patch(`/api/groups/${GROUP_ID}/ranks/${RANK_ID}`).send({ name: 'Adept II' }),
+    expected: { ...STAFF_ONLY, lecturer: 200, admin: 200 },
+  },
+  {
+    route: 'DELETE /api/groups/:id/ranks/:rankId',
+    send: (r) => r.delete(`/api/groups/${GROUP_ID}/ranks/${RANK_ID}`),
+    expected: { ...STAFF_ONLY, lecturer: 204, admin: 204 },
+  },
+  {
     route: 'GET /api/groups/:id/activities',
     send: (r) => r.get(`/api/groups/${GROUP_ID}/activities`),
     expected: { ...STAFF_ONLY, lecturer: 200, admin: 200 },
@@ -881,6 +978,10 @@ const OWNED_GROUP_ROUTES = [
   'POST /api/groups/:id/students/import',
   'POST /api/groups/:id/students/:studentId/points',
   'DELETE /api/groups/:id/students/:studentId',
+  'GET /api/groups/:id/ranks',
+  'POST /api/groups/:id/ranks',
+  'PATCH /api/groups/:id/ranks/:rankId',
+  'DELETE /api/groups/:id/ranks/:rankId',
   'GET /api/groups/:id/activities',
   'POST /api/groups/:id/activities',
   'POST /api/groups/:id/activities/from-template',
