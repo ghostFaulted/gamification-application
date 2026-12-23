@@ -1,0 +1,59 @@
+/**
+ * Predefined avatars a student can pick for the anonymous profile.
+ * The id is stored in student_profiles.avatar_id (varchar(32)), so every id must stay within
+ * AVATAR_ID_MAX_LENGTH. The frontend maps each id to its SVG; the backend accepts only these ids.
+ */
+export const AVATAR_IDS = [
+  'fox',
+  'owl',
+  'cat',
+  'panda',
+  'penguin',
+  'koala',
+  'robot',
+  'rocket',
+  'wizard',
+  'knight',
+  'dragon',
+  'unicorn',
+] as const;
+export type AvatarId = (typeof AVATAR_IDS)[number];
+
+/** Length of student_profiles.avatar_id; no avatar id may be longer. */
+export const AVATAR_ID_MAX_LENGTH = 32;
+
+/** Nickname length limits in characters, after trimming (min matches the DB check constraint). */
+export const NICKNAME_MIN_LENGTH = 3;
+export const NICKNAME_MAX_LENGTH = 32;
+
+/**
+ * Allowed nickname characters: letters (also Polish ones), digits, "_", "-" and "." in words
+ * separated by single spaces. Rules out leading/trailing and repeated whitespace, tabs, newlines
+ * and any other symbols. Check the length separately (NICKNAME_MIN_LENGTH..NICKNAME_MAX_LENGTH).
+ */
+export const NICKNAME_PATTERN = /^[\p{L}\p{N}_.-]+(?: [\p{L}\p{N}_.-]+)*$/u;
+
+export function isAvatarId(value: unknown): value is AvatarId {
+  return typeof value === 'string' && (AVATAR_IDS as readonly string[]).includes(value);
+}
+
+/**
+ * Anonymous profile of a student: response body of GET /api/student/profile and
+ * PATCH /api/student/profile.
+ */
+export interface StudentProfileDto {
+  /** Null until the student sets one; masking as "Student #N" happens in the group context. */
+  nickname: string | null;
+  /** Null until the student picks an avatar. */
+  avatarId: AvatarId | null;
+}
+
+/**
+ * Body of PATCH /api/student/profile. Send at least one field; omitted fields stay unchanged.
+ * A nickname already used by another student (case-insensitive) is rejected with 409 Conflict.
+ */
+export interface UpdateStudentProfileRequest {
+  /** NICKNAME_MIN_LENGTH..NICKNAME_MAX_LENGTH characters, matching NICKNAME_PATTERN. */
+  nickname?: string;
+  avatarId?: AvatarId;
+}
