@@ -27,12 +27,8 @@ export class GamificationService {
     userId: string,
     input: ValidatedUpdateStudentProfileInput,
   ): Promise<StudentProfileDto> {
-    const current = await this.repository.findStudentProfileByUserId(userId);
     try {
-      const saved = await this.repository.upsertStudentProfile(userId, {
-        nickname: input.nickname !== undefined ? input.nickname : (current?.nickname ?? null),
-        avatarId: input.avatarId !== undefined ? input.avatarId : (current?.avatarId ?? null),
-      });
+      const saved = await this.repository.upsertStudentProfile(userId, input);
       return toStudentProfileDto(saved);
     } catch (error) {
       if (error instanceof DuplicateStudentNicknameError) {

@@ -26,8 +26,8 @@ class FakeGamificationRepository extends GamificationRepository {
     }
     this.profile = {
       userId,
-      nickname: data.nickname,
-      avatarId: data.avatarId,
+      nickname: data.nickname !== undefined ? data.nickname : (this.profile?.nickname ?? null),
+      avatarId: data.avatarId !== undefined ? data.avatarId : (this.profile?.avatarId ?? null),
       updatedAt: new Date(),
     };
     return this.profile;

@@ -623,10 +623,11 @@ class FakeGamificationRepository extends GamificationRepository {
     userId: string,
     data: UpsertStudentProfileData,
   ): Promise<StudentProfileRecord> {
+    const current = this.profiles.get(userId);
     const saved: StudentProfileRecord = {
       userId,
-      nickname: data.nickname,
-      avatarId: data.avatarId,
+      nickname: data.nickname !== undefined ? data.nickname : (current?.nickname ?? null),
+      avatarId: data.avatarId !== undefined ? data.avatarId : (current?.avatarId ?? null),
       updatedAt: new Date(),
     };
     this.profiles.set(userId, saved);

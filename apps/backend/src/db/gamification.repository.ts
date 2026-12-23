@@ -8,9 +8,10 @@ export const STUDENT_PROFILE_NICKNAME_UNIQUE = 'student_profiles_nickname_unique
 
 export type StudentProfileRecord = StudentProfile;
 
+/** Omitted fields stay unchanged on update and stay null when the profile row is created. */
 export interface UpsertStudentProfileData {
-  nickname: string | null;
-  avatarId: string | null;
+  nickname?: string;
+  avatarId?: string;
 }
 
 export class DuplicateStudentNicknameError extends Error {
@@ -68,22 +69,26 @@ export async function upsertStudentProfile(
   database: AppDatabase = db,
 ): Promise<StudentProfileRecord> {
   const updatedAt = new Date();
+  const patch: { updatedAt: Date; nickname?: string; avatarId?: string } = { updatedAt };
+  if (data.nickname !== undefined) {
+    patch.nickname = data.nickname;
+  }
+  if (data.avatarId !== undefined) {
+    patch.avatarId = data.avatarId;
+  }
+
   try {
     const [row] = await database
       .insert(studentProfiles)
       .values({
         userId,
-        nickname: data.nickname,
-        avatarId: data.avatarId,
+        nickname: data.nickname ?? null,
+        avatarId: data.avatarId ?? null,
         updatedAt,
       })
       .onConflictDoUpdate({
         target: studentProfiles.userId,
-        set: {
-          nickname: data.nickname,
-          avatarId: data.avatarId,
-          updatedAt,
-        },
+        set: patch,
       })
       .returning();
 

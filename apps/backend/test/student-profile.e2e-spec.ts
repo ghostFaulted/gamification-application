@@ -57,12 +57,16 @@ class InMemoryGamificationRepository extends GamificationRepository {
     userId: string,
     data: UpsertStudentProfileData,
   ): Promise<StudentProfileRecord> {
-    if (data.nickname) {
+    const current = this.profiles.get(userId);
+    const nickname = data.nickname !== undefined ? data.nickname : (current?.nickname ?? null);
+    const avatarId = data.avatarId !== undefined ? data.avatarId : (current?.avatarId ?? null);
+
+    if (nickname) {
       const taken = [...this.profiles.values()].some(
         (profile) =>
           profile.userId !== userId &&
           profile.nickname !== null &&
-          profile.nickname.toLowerCase() === data.nickname!.toLowerCase(),
+          profile.nickname.toLowerCase() === nickname.toLowerCase(),
       );
       if (taken) {
         throw new DuplicateStudentNicknameError();
@@ -71,8 +75,8 @@ class InMemoryGamificationRepository extends GamificationRepository {
 
     const saved: StudentProfileRecord = {
       userId,
-      nickname: data.nickname,
-      avatarId: data.avatarId,
+      nickname,
+      avatarId,
       updatedAt: new Date(),
     };
     this.profiles.set(userId, saved);
