@@ -211,6 +211,39 @@ describe('Student profile (e2e)', () => {
       .expect({ nickname: 'alakot', avatarId: null });
   });
 
+  it('preserves both fields after a conflicting or invalid edit', async () => {
+    const api = request(app.getHttpServer());
+    const path = '/api/student/profile';
+    const cookie = cookieFor(STUDENT);
+    const original = { nickname: 'Lis_123', avatarId: 'fox' };
+    await api.patch(path).set('Cookie', cookie).send(original).expect(200);
+    await api
+      .patch(path)
+      .set('Cookie', cookieFor(OTHER_STUDENT))
+      .send({ nickname: 'Sowa' })
+      .expect(200);
+
+    await api
+      .patch(path)
+      .set('Cookie', cookie)
+      .send({ nickname: 'sOWA', avatarId: 'owl' })
+      .expect(409);
+    await api.get(path).set('Cookie', cookie).expect(200).expect(original);
+    await api
+      .patch(path)
+      .set('Cookie', cookie)
+      .send({ nickname: ' Nowy', avatarId: 'cat' })
+      .expect(400);
+    await api.get(path).set('Cookie', cookie).expect(200).expect(original);
+
+    await api
+      .patch(path)
+      .set('Cookie', cookie)
+      .send({ avatarId: 'owl' })
+      .expect(200)
+      .expect({ ...original, avatarId: 'owl' });
+  });
+
   it('rejects invalid nickname, unknown avatar and empty patch', async () => {
     await request(app.getHttpServer())
       .patch('/api/student/profile')
