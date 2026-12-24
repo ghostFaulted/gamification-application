@@ -89,7 +89,11 @@ describe('Student profile', () => {
     await screen.findByText(/pseudonim jest już zajęty/);
     expect(avatar('Sowa').checked).toBe(true);
     expect(save().disabled).toBe(true);
+    fireEvent.change(field, { target: { value: 'sOWA' } });
+    expect(screen.getByText(/pseudonim jest już zajęty/)).toBeTruthy();
+    expect(save().disabled).toBe(true);
     fireEvent.change(field, { target: { value: 'Sowa2' } });
+    expect(save().disabled).toBe(false);
     fireEvent.click(save());
     await screen.findByText('Profil zapisany.');
     expect(api.mock.calls.at(-1)?.[1]?.body).toBe(

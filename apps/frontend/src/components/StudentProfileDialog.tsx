@@ -65,7 +65,7 @@ export function StudentProfileDialog({ onClose }: { onClose: (saved: boolean) =>
       !NICKNAME_PATTERN.test(nickname));
   const nicknameError = invalid
     ? 'Nieprawidłowy pseudonim. ' + hint
-    : taken === nickname
+    : taken?.toLowerCase() === nickname.toLowerCase()
       ? 'Ten pseudonim jest już zajęty. Wybierz inny.'
       : undefined;
 
