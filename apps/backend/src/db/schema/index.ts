@@ -8,4 +8,5 @@ export * from './group-activities.js';
 export * from './activity-awards.js';
 export * from './activity-templates.js';
 export * from './student-profiles.js';
+export * from './group-ranks.js';
 export * from './relations.js';

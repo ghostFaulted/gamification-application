@@ -50,6 +50,13 @@
       "when": 1797723801140,
       "tag": "0006_chubby_harry_osborn",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798047100753,
+      "tag": "0007_shallow_fallen_one",
+      "breakpoints": true
     }
   ]
 }
