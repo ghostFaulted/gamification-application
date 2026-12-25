@@ -1,12 +1,19 @@
 import { Injectable } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { db } from './client.js';
-import { studentProfiles, type StudentProfile } from './schema/index.js';
+import {
+  groupRanks,
+  studentProfiles,
+  type GroupRank,
+  type StudentProfile,
+} from './schema/index.js';
 import type { AppDatabase } from './users.repository.js';
 
 export const STUDENT_PROFILE_NICKNAME_UNIQUE = 'student_profiles_nickname_unique';
+export const GROUP_RANKS_MIN_POINTS_UNIQUE = 'group_ranks_group_min_points_unique';
 
 export type StudentProfileRecord = StudentProfile;
+export type GroupRankRecord = GroupRank;
 
 /** Omitted fields stay unchanged on update and stay null when the profile row is created. */
 export interface UpsertStudentProfileData {
@@ -14,10 +21,30 @@ export interface UpsertStudentProfileData {
   avatarId?: string;
 }
 
+export interface CreateGroupRankData {
+  groupId: string;
+  name: string;
+  minPoints: number;
+  didacticDescription: string | null;
+}
+
+export interface UpdateGroupRankData {
+  name?: string;
+  minPoints?: number;
+  didacticDescription?: string | null;
+}
+
 export class DuplicateStudentNicknameError extends Error {
   constructor() {
     super('Ten pseudonim jest już zajęty.');
     this.name = 'DuplicateStudentNicknameError';
+  }
+}
+
+export class DuplicateGroupRankMinPointsError extends Error {
+  constructor() {
+    super('Ranga z tym progiem punktowym już istnieje.');
+    this.name = 'DuplicateGroupRankMinPointsError';
   }
 }
 
@@ -48,6 +75,14 @@ function extractPgError(error: unknown): { code?: string; constraint?: string } 
     }
   }
   return {};
+}
+
+function rethrowRankWriteError(error: unknown): never {
+  const pgError = extractPgError(error);
+  if (pgError.code === '23505' && pgError.constraint === GROUP_RANKS_MIN_POINTS_UNIQUE) {
+    throw new DuplicateGroupRankMinPointsError();
+  }
+  throw error;
 }
 
 export async function findStudentProfileByUserId(
@@ -105,12 +140,103 @@ export async function upsertStudentProfile(
   }
 }
 
+export async function listGroupRanks(
+  groupId: string,
+  database: AppDatabase = db,
+): Promise<GroupRankRecord[]> {
+  return database
+    .select()
+    .from(groupRanks)
+    .where(eq(groupRanks.groupId, groupId))
+    .orderBy(asc(groupRanks.minPoints), asc(groupRanks.id));
+}
+
+export async function createGroupRank(
+  data: CreateGroupRankData,
+  database: AppDatabase = db,
+): Promise<GroupRankRecord> {
+  try {
+    const [row] = await database
+      .insert(groupRanks)
+      .values({
+        groupId: data.groupId,
+        name: data.name,
+        minPoints: data.minPoints,
+        didacticDescription: data.didacticDescription,
+      })
+      .returning();
+
+    if (!row) {
+      throw new Error('Group rank insert returned no row');
+    }
+    return row;
+  } catch (error) {
+    rethrowRankWriteError(error);
+  }
+}
+
+export async function updateGroupRank(
+  groupId: string,
+  rankId: string,
+  data: UpdateGroupRankData,
+  database: AppDatabase = db,
+): Promise<GroupRankRecord | null> {
+  const patch: {
+    updatedAt: Date;
+    name?: string;
+    minPoints?: number;
+    didacticDescription?: string | null;
+  } = { updatedAt: new Date() };
+  if (data.name !== undefined) {
+    patch.name = data.name;
+  }
+  if (data.minPoints !== undefined) {
+    patch.minPoints = data.minPoints;
+  }
+  if (data.didacticDescription !== undefined) {
+    patch.didacticDescription = data.didacticDescription;
+  }
+
+  try {
+    const [row] = await database
+      .update(groupRanks)
+      .set(patch)
+      .where(and(eq(groupRanks.id, rankId), eq(groupRanks.groupId, groupId)))
+      .returning();
+
+    return row ?? null;
+  } catch (error) {
+    rethrowRankWriteError(error);
+  }
+}
+
+export async function deleteGroupRank(
+  groupId: string,
+  rankId: string,
+  database: AppDatabase = db,
+): Promise<boolean> {
+  const deleted = await database
+    .delete(groupRanks)
+    .where(and(eq(groupRanks.id, rankId), eq(groupRanks.groupId, groupId)))
+    .returning({ id: groupRanks.id });
+
+  return deleted.length > 0;
+}
+
 export abstract class GamificationRepository {
   abstract findStudentProfileByUserId(userId: string): Promise<StudentProfileRecord | null>;
   abstract upsertStudentProfile(
     userId: string,
     data: UpsertStudentProfileData,
   ): Promise<StudentProfileRecord>;
+  abstract listGroupRanks(groupId: string): Promise<GroupRankRecord[]>;
+  abstract createGroupRank(data: CreateGroupRankData): Promise<GroupRankRecord>;
+  abstract updateGroupRank(
+    groupId: string,
+    rankId: string,
+    data: UpdateGroupRankData,
+  ): Promise<GroupRankRecord | null>;
+  abstract deleteGroupRank(groupId: string, rankId: string): Promise<boolean>;
 }
 
 @Injectable()
@@ -124,5 +250,25 @@ export class DrizzleGamificationRepository extends GamificationRepository {
     data: UpsertStudentProfileData,
   ): Promise<StudentProfileRecord> {
     return upsertStudentProfile(userId, data);
+  }
+
+  listGroupRanks(groupId: string): Promise<GroupRankRecord[]> {
+    return listGroupRanks(groupId);
+  }
+
+  createGroupRank(data: CreateGroupRankData): Promise<GroupRankRecord> {
+    return createGroupRank(data);
+  }
+
+  updateGroupRank(
+    groupId: string,
+    rankId: string,
+    data: UpdateGroupRankData,
+  ): Promise<GroupRankRecord | null> {
+    return updateGroupRank(groupId, rankId, data);
+  }
+
+  deleteGroupRank(groupId: string, rankId: string): Promise<boolean> {
+    return deleteGroupRank(groupId, rankId);
   }
 }

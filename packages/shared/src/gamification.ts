@@ -57,3 +57,36 @@ export interface UpdateStudentProfileRequest {
   nickname?: string;
   avatarId?: AvatarId;
 }
+
+/** Rank name length in characters after trimming. */
+export const GROUP_RANK_NAME_MIN_LENGTH = 1;
+export const GROUP_RANK_NAME_MAX_LENGTH = 120;
+
+/** Optional didactic description length in characters after trimming. */
+export const GROUP_RANK_DESCRIPTION_MAX_LENGTH = 1000;
+
+/** Rank returned by GET/POST/PATCH /api/groups/:id/ranks. */
+export interface GroupRankDto {
+  id: string;
+  groupId: string;
+  name: string;
+  /** Threshold in points; unique within the group, at most 2 decimal places. */
+  minPoints: number;
+  didacticDescription: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Body of POST /api/groups/:id/ranks. Duplicate minPoints in the same group is 409. */
+export interface CreateGroupRankRequest {
+  name: string;
+  minPoints: number;
+  didacticDescription?: string | null;
+}
+
+/** Body of PATCH /api/groups/:id/ranks/:rankId. Omitted fields stay unchanged. */
+export interface UpdateGroupRankRequest {
+  name?: string;
+  minPoints?: number;
+  didacticDescription?: string | null;
+}

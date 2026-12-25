@@ -9,7 +9,10 @@ import { TokenService } from '../src/auth/token.service';
 import {
   DuplicateStudentNicknameError,
   GamificationRepository,
+  type CreateGroupRankData,
+  type GroupRankRecord,
   type StudentProfileRecord,
+  type UpdateGroupRankData,
   type UpsertStudentProfileData,
 } from '../src/db';
 import { setupApp } from '../src/setup-app';
@@ -81,6 +84,30 @@ class InMemoryGamificationRepository extends GamificationRepository {
     };
     this.profiles.set(userId, saved);
     return saved;
+  }
+
+  async listGroupRanks(): Promise<GroupRankRecord[]> {
+    return [];
+  }
+
+  async createGroupRank(data: CreateGroupRankData): Promise<GroupRankRecord> {
+    void data;
+    throw new Error('createGroupRank is not used in student profile tests');
+  }
+
+  async updateGroupRank(
+    groupId: string,
+    rankId: string,
+    data: UpdateGroupRankData,
+  ): Promise<GroupRankRecord | null> {
+    void groupId;
+    void rankId;
+    void data;
+    return null;
+  }
+
+  async deleteGroupRank(): Promise<boolean> {
+    return false;
   }
 }
 
