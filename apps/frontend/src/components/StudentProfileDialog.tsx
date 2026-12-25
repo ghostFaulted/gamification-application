@@ -36,7 +36,7 @@ export function StudentProfileDialog({ onClose }: { onClose: (saved: boolean) =>
   const [failed, setFailed] = useState(false);
   const [changes, setChanges] = useState<UpdateStudentProfileRequest>({});
   const [saving, setSaving] = useState(false);
-  const [taken, setTaken] = useState<string>();
+  const [taken, setTaken] = useState<ReadonlySet<string>>(() => new Set());
   const [error, setError] = useState<string>();
 
   useEffect(() => {
@@ -65,7 +65,7 @@ export function StudentProfileDialog({ onClose }: { onClose: (saved: boolean) =>
       !NICKNAME_PATTERN.test(nickname));
   const nicknameError = invalid
     ? 'Nieprawidłowy pseudonim. ' + hint
-    : taken?.toLowerCase() === nickname.toLowerCase()
+    : taken.has(nickname.toLowerCase())
       ? 'Ten pseudonim jest już zajęty. Wybierz inny.'
       : undefined;
 
@@ -82,7 +82,8 @@ export function StudentProfileDialog({ onClose }: { onClose: (saved: boolean) =>
       onClose(true);
     } catch (err) {
       setSaving(false);
-      if (err instanceof ApiError && err.status === 409) setTaken(nickname);
+      if (err instanceof ApiError && err.status === 409)
+        setTaken((prev) => new Set(prev).add(nickname.toLowerCase()));
       else
         setError(
           err instanceof ApiError && err.status === 400

@@ -100,6 +100,23 @@ describe('Student profile', () => {
       JSON.stringify({ nickname: 'Sowa2', avatarId: 'owl' }),
     );
   });
+  it('keeps every rejected nickname blocked across later conflicts and case changes', async () => {
+    openProfile([initial], [() => jsonResponse(409, {}), () => jsonResponse(409, {})]);
+    const field = await input();
+    fireEvent.change(field, { target: { value: 'Sowa' } });
+    fireEvent.click(save());
+    await screen.findByText(/pseudonim jest już zajęty/);
+    fireEvent.change(field, { target: { value: 'Kot' } });
+    expect(save().disabled).toBe(false);
+    fireEvent.click(save());
+    await screen.findByText(/pseudonim jest już zajęty/);
+    fireEvent.change(field, { target: { value: 'sOWA' } });
+    expect(screen.getByText(/pseudonim jest już zajęty/)).toBeTruthy();
+    expect(save().disabled).toBe(true);
+    fireEvent.change(field, { target: { value: 'kOt' } });
+    expect(screen.getByText(/pseudonim jest już zajęty/)).toBeTruthy();
+    expect(save().disabled).toBe(true);
+  });
   it('keeps the draft and explains a server validation failure in Polish', async () => {
     openProfile([initial], [() => jsonResponse(400, { message: 'Invalid input' })]);
     const field = await input();
