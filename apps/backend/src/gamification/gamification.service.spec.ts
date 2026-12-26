@@ -1,9 +1,11 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import {
   DuplicateGroupRankMinPointsError,
   DuplicateStudentNicknameError,
   GamificationRepository,
+  GroupsRepository,
   type CreateGroupRankData,
+  type GroupProgressMemberRecord,
   type GroupRankRecord,
   type StudentProfileRecord,
   type UpdateGroupRankData,
@@ -92,15 +94,31 @@ class FakeGamificationRepository extends GamificationRepository {
     this.ranks.splice(index, 1);
     return true;
   }
+
+  members: GroupProgressMemberRecord[] = [];
+
+  async listGroupProgressMembers(): Promise<GroupProgressMemberRecord[]> {
+    return this.members;
+  }
+}
+
+class FakeGroupsRepository {
+  member = true;
+
+  async isStudentInGroup(): Promise<boolean> {
+    return this.member;
+  }
 }
 
 describe('GamificationService', () => {
   let repository: FakeGamificationRepository;
+  let groups: FakeGroupsRepository;
   let service: GamificationService;
 
   beforeEach(() => {
     repository = new FakeGamificationRepository();
-    service = new GamificationService(repository);
+    groups = new FakeGroupsRepository();
+    service = new GamificationService(repository, groups as unknown as GroupsRepository);
   });
 
   it('returns null nickname and avatar until the student sets a profile', async () => {
@@ -160,6 +178,86 @@ describe('GamificationService', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
     await expect(service.deleteGroupRank(GROUP_ID, 'missing')).rejects.toBeInstanceOf(
       NotFoundException,
+    );
+  });
+
+  it('returns masked leaderboard progress for a group member', async () => {
+    repository.ranks = [
+      {
+        id: 'rank-1',
+        groupId: GROUP_ID,
+        name: 'Start',
+        minPoints: 0,
+        didacticDescription: 'Początek',
+        createdAt: new Date('2026-12-23T00:00:00.000Z'),
+        updatedAt: new Date('2026-12-23T00:00:00.000Z'),
+      },
+      {
+        id: 'rank-2',
+        groupId: GROUP_ID,
+        name: 'Adept',
+        minPoints: 20,
+        didacticDescription: null,
+        createdAt: new Date('2026-12-23T00:00:00.000Z'),
+        updatedAt: new Date('2026-12-23T00:00:00.000Z'),
+      },
+    ];
+    repository.members = [
+      {
+        studentId: USER_ID,
+        assignedAt: new Date('2026-12-01T00:00:00.000Z'),
+        displayNumber: 1,
+        nickname: null,
+        avatarId: 'fox',
+        pointsTotal: 8,
+      },
+      {
+        studentId: '66666666-6666-4666-8666-666666666666',
+        assignedAt: new Date('2026-12-02T00:00:00.000Z'),
+        displayNumber: 2,
+        nickname: 'OlaKot',
+        avatarId: null,
+        pointsTotal: 25,
+      },
+    ];
+
+    const progress = await service.getStudentGroupProgress(USER_ID, GROUP_ID);
+
+    expect(progress.pointsTotal).toBe(8);
+    expect(progress.currentRank).toEqual({
+      name: 'Start',
+      minPoints: 0,
+      didacticDescription: 'Początek',
+    });
+    expect(progress.nextRank).toEqual({ name: 'Adept', minPoints: 20, didacticDescription: null });
+    expect(progress.pointsToNextRank).toBe(12);
+    expect(progress.leaderboard).toEqual([
+      {
+        position: 1,
+        displayName: 'OlaKot',
+        avatarId: null,
+        pointsTotal: 25,
+        rankName: 'Adept',
+        isMe: false,
+      },
+      {
+        position: 2,
+        displayName: 'Student #1',
+        avatarId: 'fox',
+        pointsTotal: 8,
+        rankName: 'Start',
+        isMe: true,
+      },
+    ]);
+    expect(JSON.stringify(progress)).not.toContain('66666666-6666-4666-8666-666666666666');
+    expect(JSON.stringify(progress)).not.toContain('login');
+  });
+
+  it('forbids progress for a student who is not in the group', async () => {
+    groups.member = false;
+
+    await expect(service.getStudentGroupProgress(USER_ID, GROUP_ID)).rejects.toBeInstanceOf(
+      ForbiddenException,
     );
   });
 });

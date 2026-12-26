@@ -12,6 +12,7 @@ import {
   GamificationRepository,
   GroupsRepository,
   type CreateGroupRankData,
+  type GroupProgressMemberRecord,
   type GroupRankRecord,
   type GroupRecord,
   type StudentProfileRecord,
@@ -245,6 +246,10 @@ class InMemoryGamificationRepository extends GamificationRepository {
       return false;
     }
     return this.ranks.delete(rankId);
+  }
+
+  async listGroupProgressMembers(): Promise<GroupProgressMemberRecord[]> {
+    return [];
   }
 }
 

@@ -5,10 +5,11 @@ import { GroupsModule } from '../groups/groups.module';
 import { GamificationService } from './gamification.service';
 import { GroupRanksController } from './group-ranks.controller';
 import { StudentProfileController } from './student-profile.controller';
+import { StudentProgressController } from './student-progress.controller';
 
 @Module({
   imports: [AuthModule, GroupsModule],
-  controllers: [StudentProfileController, GroupRanksController],
+  controllers: [StudentProfileController, StudentProgressController, GroupRanksController],
   providers: [
     GamificationService,
     {

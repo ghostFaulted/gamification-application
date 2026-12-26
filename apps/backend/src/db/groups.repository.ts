@@ -367,7 +367,7 @@ function awardPointsSql() {
   return sql<number>`coalesce(${activityAwards.overridePoints}, ${groupActivities.points}, 0)`;
 }
 
-interface PointsTotalsFilter {
+export interface PointsTotalsFilter {
   groupId?: string;
   studentId?: string;
 }
@@ -378,7 +378,7 @@ interface PointsTotalsFilter {
  * joining both tables to a student row instead would multiply the sums.
  * Membership is not checked here; callers join group_students.
  */
-function pointsTotalsCte(database: AppDatabase, filter: PointsTotalsFilter) {
+export function pointsTotalsCte(database: AppDatabase, filter: PointsTotalsFilter) {
   const manual = database
     .select({
       groupId: pointTransactions.groupId,
