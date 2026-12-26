@@ -57,14 +57,10 @@ export function studentDisplayName(nickname: string | null, displayNumber: numbe
   return trimmed.length > 0 ? trimmed : `Student #${displayNumber}`;
 }
 
-/** pointsTotal desc; ties keep assignment order so the ranking stays deterministic. */
+/** pointsTotal desc; ties keep assignment order via displayNumber. */
 export function compareLeaderboardMembers(
   a: LeaderboardMemberInput,
   b: LeaderboardMemberInput,
 ): number {
-  return (
-    b.pointsTotal - a.pointsTotal ||
-    a.assignedAt.getTime() - b.assignedAt.getTime() ||
-    a.studentId.localeCompare(b.studentId)
-  );
+  return b.pointsTotal - a.pointsTotal || a.displayNumber - b.displayNumber;
 }

@@ -66,4 +66,30 @@ describe('rank-progress', () => {
       [early, late, leader].sort(compareLeaderboardMembers).map((row) => row.studentId),
     ).toEqual(['c', 'a', 'b']);
   });
+
+  it('keeps assignment order when tied timestamps differ only below one millisecond', () => {
+    const sameMillisecond = new Date('2026-01-01T00:00:00.123Z');
+    const earlierDespiteLargerId = {
+      studentId: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+      assignedAt: sameMillisecond,
+      displayNumber: 1,
+      nickname: null,
+      avatarId: null,
+      pointsTotal: 10,
+    };
+    const laterDespiteSmallerId = {
+      studentId: '00000000-0000-4000-8000-000000000000',
+      assignedAt: sameMillisecond,
+      displayNumber: 2,
+      nickname: null,
+      avatarId: null,
+      pointsTotal: 10,
+    };
+
+    expect(
+      [laterDespiteSmallerId, earlierDespiteLargerId]
+        .sort(compareLeaderboardMembers)
+        .map((row) => row.studentId),
+    ).toEqual([earlierDespiteLargerId.studentId, laterDespiteSmallerId.studentId]);
+  });
 });
