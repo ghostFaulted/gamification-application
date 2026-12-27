@@ -254,3 +254,49 @@ describe('Dialog hideCancel', () => {
     expect(screen.getByRole('button', { name: 'Zamknij' })).toBeTruthy();
   });
 });
+
+/** Parent that closes the dialog by unmounting it, also on confirm. */
+function HistoryHost() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button onClick={() => setOpen(true)}>Historia</button>
+      {open && (
+        <Dialog
+          open
+          hideCancel
+          title="Historia punktów"
+          confirmLabel="Zamknij"
+          onCancel={() => setOpen(false)}
+          onConfirm={() => setOpen(false)}
+        >
+          <p>Treść</p>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+describe('Dialog focus after closing', () => {
+  it('gives focus back to the opener when the parent unmounts it on confirm', () => {
+    render(<HistoryHost />);
+    const opener = screen.getByRole('button', { name: 'Historia' });
+    const original = HTMLDialogElement.prototype.close;
+    // Like the browser: closing returns focus, but only from a dialog still in the document.
+    HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+      original.call(this);
+      if (this.isConnected) opener.focus();
+    };
+    try {
+      fireEvent.click(opener);
+      const confirm = screen.getByRole('button', { name: 'Zamknij' });
+      expect(document.activeElement).toBe(confirm);
+
+      fireEvent.click(confirm);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(document.activeElement).toBe(opener);
+    } finally {
+      HTMLDialogElement.prototype.close = original;
+    }
+  });
+});

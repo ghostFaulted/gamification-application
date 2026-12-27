@@ -451,10 +451,12 @@ describe('GroupStudentsTable history entry point', () => {
     const busy = screen.getByRole('button', { name: historyButtonName('s500002', '2') });
     const idle = screen.getByRole('button', { name: historyButtonName('s500001', '0') });
     expect(busy.getAttribute('aria-busy')).toBe('true');
-    expect(busy).toHaveProperty('disabled', true);
+    // Not natively disabled: that would drop focus before the history opens.
+    expect(busy.getAttribute('aria-disabled')).toBe('true');
+    expect(busy).toHaveProperty('disabled', false);
     expect(busy.querySelector('.students-table__history-spinner')).toBeTruthy();
     expect(idle.getAttribute('aria-busy')).toBeNull();
-    expect(idle).toHaveProperty('disabled', false);
+    expect(idle.getAttribute('aria-disabled')).toBeNull();
 
     fireEvent.click(busy);
     fireEvent.click(idle);

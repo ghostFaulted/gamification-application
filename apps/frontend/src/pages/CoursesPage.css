@@ -93,7 +93,9 @@
   color: var(--color-text-muted);
 }
 
+/* Positioned, so the hidden "Akcje" label scrolls with the table instead of widening the page. */
 .courses-table__wrap {
+  position: relative;
   overflow-x: auto;
   border: 1px solid var(--color-divider);
   border-radius: var(--radius-lg);

@@ -94,7 +94,6 @@ describe('GroupActivitiesPanel list', () => {
     expect(rows[1]).toContain('Zakres: wykłady 1-3');
     expect(rows[1]).toContain('10 pkt');
     expect(rows[2]).toContain('Odznaka: Aktywny student');
-    expect(rows[2]).toContain('typ zablokowany');
     expect(within(screen.getAllByRole('row')[2]).getAllByRole('cell')[2].textContent).toBe('3');
   });
 

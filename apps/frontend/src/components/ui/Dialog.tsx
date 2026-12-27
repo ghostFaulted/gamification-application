@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { isComposingKey } from '../../keyboard';
 import { Button } from './Button';
 import './Dialog.css';
@@ -75,6 +75,15 @@ export function Dialog({
       el.close();
     }
   }, [open, focusCancel]);
+
+  // Parents often close a dialog by unmounting it, e.g. after a save. Close it natively while it is
+  // still in the document, so focus goes back to the element that opened it.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    return () => {
+      if (el?.open) el.close();
+    };
+  }, []);
 
   function requestCancel() {
     if (confirmLoading) return;
