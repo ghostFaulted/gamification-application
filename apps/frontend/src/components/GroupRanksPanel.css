@@ -1,0 +1,97 @@
+/* Bottom corner: the activities panel and the page show their toasts in the top one. */
+.group-view__toast.ranks__toast {
+  top: auto;
+  bottom: var(--space-6);
+}
+
+.ranks__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding-right: var(--space-5);
+}
+
+.ui-button.ranks__button {
+  flex-shrink: 0;
+  min-height: 0;
+  height: 32px;
+  padding: 0 var(--space-3);
+  font-size: 13px;
+}
+
+.ui-button.ranks__button--delete:not(:hover) {
+  border-color: transparent;
+  background: transparent;
+}
+
+.ranks__loading {
+  padding: var(--space-6) 0;
+  border-top: 1px solid var(--color-divider);
+}
+
+.ranks__error {
+  padding: var(--space-4) var(--space-5);
+  border-top: 1px solid var(--color-divider);
+}
+
+.ranks__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ranks__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--color-divider);
+  font: var(--font-body-s);
+  color: var(--color-text);
+}
+
+.ranks__summary {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.ranks__name {
+  min-width: 0;
+  font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.ranks__points {
+  flex-shrink: 0;
+  padding: 2px 10px;
+  border: 1px solid var(--color-brand-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-brand-soft);
+  font: var(--font-caption);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-brand);
+  white-space: nowrap;
+}
+
+.ranks__description {
+  margin: 0;
+  font: var(--font-caption);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.ranks__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.ranks__confirm {
+  overflow-wrap: anywhere;
+}

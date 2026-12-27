@@ -14,12 +14,13 @@ import { jsonResponse, mockApi as mockApiBase, type ApiHandler } from '../test/a
 import { polyfillDialog } from '../test/dialog';
 
 /**
- * Like mockApi, but answers the "Aktywności" panel's GET /api/groups/:id/activities with an
- * empty list unless the test provides its own handler.
+ * Like mockApi, but answers the "Aktywności" and "Rangi" panels' list requests with an empty
+ * list unless the test provides its own handler.
  */
 function mockApi(routes: Record<string, ApiHandler[]>): ReturnType<typeof mockApiBase> {
   return mockApiBase({
     [`GET ${GROUP_URL}/activities`]: [() => jsonResponse(200, [])],
+    [`GET ${GROUP_URL}/ranks`]: [() => jsonResponse(200, [])],
     ...routes,
   });
 }
@@ -133,6 +134,14 @@ describe('GroupDetailsPage', () => {
     const groupsLink = within(breadcrumb).getByRole('link', { name: 'Moje grupy' });
     expect(groupsLink.getAttribute('href')).toBe('/lecturer');
     expect(within(breadcrumb).getByText(group.name).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('shows the group ranks panel', async () => {
+    const fetchMock = mockApi(okGroup());
+    renderPage();
+
+    expect(await screen.findByRole('heading', { level: 2, name: 'Rangi (0)' })).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledWith(`${GROUP_URL}/ranks`, expect.anything());
   });
 
   it('counts students in the header from the fetched list, not the stale studentCount', async () => {
