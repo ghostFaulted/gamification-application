@@ -1,0 +1,274 @@
+/* Page frame, panels and states are shared with the lecturer's group view. */
+@import './GroupDetailsPage.css';
+
+.student-progress .group-view__meta {
+  overflow-wrap: anywhere;
+}
+
+.progress-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-5);
+}
+
+.progress-summary__header,
+.progress-summary__history-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.progress-summary__header {
+  justify-content: space-between;
+}
+
+.progress-summary__history-error {
+  font: var(--font-body-s);
+  color: var(--color-text-muted);
+}
+
+.progress-summary__title {
+  margin: 0;
+  font: var(--font-h3);
+  color: var(--color-text);
+}
+
+.progress-summary__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-8);
+  margin: 0;
+}
+
+.progress-summary__stats > div {
+  min-width: 0;
+}
+
+.progress-summary__stats dt {
+  font: var(--font-caption);
+  color: var(--color-text-muted);
+}
+
+.progress-summary__stats dd {
+  margin: 0;
+  font: var(--font-h3);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.progress-summary__remaining {
+  margin: 0;
+  font: var(--font-body-s);
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.progress-summary__bar {
+  height: 10px;
+  margin-top: var(--space-2);
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-bg-subtle);
+}
+
+.progress-summary__bar > span {
+  display: block;
+  height: 100%;
+  background: var(--color-brand);
+}
+
+.progress-summary__scale {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--space-1);
+  font: var(--font-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+
+.progress-ranks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.progress-rank {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--color-divider);
+}
+
+.progress-rank__icon {
+  flex-shrink: 0;
+  color: var(--color-text-muted);
+}
+
+.progress-rank__body {
+  min-width: 0;
+}
+
+.progress-rank__name,
+.progress-rank__meta,
+.progress-rank__description {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.progress-rank__name {
+  font: var(--font-label-s);
+  color: var(--color-text);
+}
+
+.progress-rank__meta,
+.progress-rank__description {
+  font: var(--font-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+
+.progress-rank__description {
+  margin-top: var(--space-1);
+  white-space: pre-wrap;
+}
+
+.progress-rank--current {
+  background: var(--color-brand-soft);
+}
+
+.progress-rank--current .progress-rank__icon,
+.progress-rank--reached .progress-rank__icon,
+.progress-rank--current .progress-rank__status {
+  color: var(--color-brand);
+}
+
+.progress-rank--current .progress-rank__status {
+  font-weight: var(--font-weight-semibold);
+}
+
+.leaderboard__note {
+  margin: 0;
+  padding: 0 var(--space-5) var(--space-4);
+  font: var(--font-body-s);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.leaderboard__wrap {
+  overflow-x: auto;
+}
+
+.leaderboard {
+  width: 100%;
+  border-collapse: collapse;
+  font: var(--font-body-s);
+  color: var(--color-text);
+}
+
+.leaderboard th,
+.leaderboard td {
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--color-divider);
+  text-align: left;
+}
+
+.leaderboard th {
+  background: var(--color-bg-subtle);
+  font: var(--font-caption);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-muted);
+}
+
+.leaderboard th:first-child {
+  width: 1%;
+}
+
+.leaderboard__position {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-semibold);
+}
+
+.leaderboard th.leaderboard__points,
+.leaderboard td.leaderboard__points {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.leaderboard td.leaderboard__points {
+  font-weight: var(--font-weight-semibold);
+}
+
+.leaderboard__row--me {
+  background: var(--color-brand-soft);
+}
+
+.leaderboard__row--me td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-brand);
+}
+
+.leaderboard__student {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.leaderboard__avatar {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-md);
+  background: var(--color-bg-subtle);
+  color: var(--color-text-muted);
+}
+
+.leaderboard__avatar > svg[viewBox='0 0 48 48'] {
+  width: 30px;
+  height: 30px;
+}
+
+.leaderboard__identity {
+  display: flex;
+  flex-direction: column;
+  /* Names stay readable next to very long totals; the table scrolls instead. */
+  min-width: 5rem;
+}
+
+.leaderboard__name {
+  font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.leaderboard__me {
+  display: inline-block;
+  margin-left: var(--space-2);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-brand-border);
+  border-radius: var(--radius-pill);
+  font: var(--font-caption);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-brand);
+  white-space: nowrap;
+}
+
+.leaderboard__rank {
+  font: var(--font-caption);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .leaderboard th,
+  .leaderboard td {
+    padding: var(--space-3);
+  }
+}

@@ -19,6 +19,7 @@ import { ImportPage } from './pages/ImportPage';
 import { LecturerGroupsPage } from './pages/LecturerGroupsPage';
 import { LoginPage } from './pages/LoginPage';
 import { RoleHomePage } from './pages/RoleHomePage';
+import { StudentGroupProgressPage } from './pages/StudentGroupProgressPage';
 import { StudentGroupsPage } from './pages/StudentGroupsPage';
 import { ProtectedRoute, type RedirectState } from './routes/ProtectedRoute';
 import {
@@ -52,6 +53,7 @@ export function AppRoutes() {
           <Route index element={<HomeRedirect />} />
           <Route element={<ProtectedRoute roles={['student']} />}>
             <Route path="/student" element={<StudentGroupsPage />} />
+            <Route path="/student/groups/:groupId" element={<StudentGroupProgressRoute />} />
           </Route>
           {/* Group list, view, create, edit and import: lecturers and admins (same as the API). */}
           <Route element={<ProtectedRoute roles={GROUP_VIEW_ROLES} />}>
@@ -110,6 +112,12 @@ function ImportRoute() {
 function GroupDetailsRoute() {
   const { groupId = '' } = useParams();
   return <GroupDetailsPage key={groupId} groupId={groupId} />;
+}
+
+/** Student's ranks and leaderboard (SCRUM-188); a new id starts from a fresh page state. */
+function StudentGroupProgressRoute() {
+  const { groupId = '' } = useParams();
+  return <StudentGroupProgressPage key={groupId} groupId={groupId} />;
 }
 
 /** Old group view path from #29; keeps bookmarks and older links working. */

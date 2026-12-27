@@ -21,6 +21,11 @@ export const GROUPS_LIST_PATH = '/lecturer';
 /** Student catalog of all groups (SCRUM-105); also the student start page. */
 export const STUDENT_GROUPS_PATH = '/student';
 
+/** Rank progress and leaderboard of one of the student's groups (SCRUM-188). */
+export function studentGroupPath(groupId: string): string {
+  return `/student/groups/${encodeURIComponent(groupId)}`;
+}
+
 /** Group create/edit form routes (SCRUM-77). */
 export const GROUP_NEW_PATH = '/lecturer/groups/new';
 

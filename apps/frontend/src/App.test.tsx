@@ -177,6 +177,31 @@ describe('student group catalog routes', () => {
     expect(screen.getByTestId('location').textContent).toBe('/student');
   });
 
+  it('opens the ranks and leaderboard of a group for a student only', async () => {
+    mockApi({
+      'GET /api/student/points': [() => jsonResponse(200, [])],
+      'GET /api/groups': [() => jsonResponse(200, [])],
+      [`GET /api/student/groups/${GROUP_ID}/progress`]: [
+        () =>
+          jsonResponse(200, {
+            pointsTotal: 0,
+            currentRank: null,
+            nextRank: null,
+            pointsToNextRank: null,
+            ranks: [],
+            leaderboard: [],
+          }),
+      ],
+    });
+    renderAt(`/student/groups/${GROUP_ID}`, studentUser);
+    expect(await screen.findByRole('table', { name: 'Ranking grupy' })).toBeTruthy();
+    expect(screen.getByTestId('location').textContent).toBe(`/student/groups/${GROUP_ID}`);
+
+    cleanup();
+    renderAt(`/student/groups/${GROUP_ID}`, lecturer);
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/lecturer'));
+  });
+
   it('sends a signed-out user from /student to /login', async () => {
     renderAt('/student', null);
 
