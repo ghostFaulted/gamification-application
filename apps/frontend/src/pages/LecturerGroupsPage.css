@@ -19,7 +19,8 @@
 /* Figma: success toast in the top-right corner, under the app header. */
 .groups__toast {
   position: fixed;
-  top: 76px;
+  /* 12px below the header; --app-header-height is set by AppHeader (64px on desktop). */
+  top: calc(var(--app-header-height, 64px) + 12px);
   right: var(--space-6);
   z-index: 10;
   max-width: min(26rem, calc(100vw - 2 * var(--space-6)));

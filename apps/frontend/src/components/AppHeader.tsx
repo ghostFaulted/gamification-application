@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { NavLink } from 'react-router';
 import type { Role } from '@gamification/shared';
 import { useAuth } from '../auth/AuthContext';
@@ -42,9 +42,28 @@ const NAV_LABELS: Record<Role, string> = {
 export function AppHeader() {
   const { user, isLoggingOut, logoutError, logout } = useAuth();
   const navItems = user ? NAV_ITEMS[user.role] : [];
+  const headerRef = useRef<HTMLElement>(null);
+
+  // Publishes the header height so fixed toasts stay below it when the header wraps on narrow screens.
+  useEffect(() => {
+    const header = headerRef.current;
+    if (!header) return;
+    const root = document.documentElement;
+    const update = () =>
+      root.style.setProperty('--app-header-height', header.getBoundingClientRect().height + 'px');
+    update();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null;
+    observer?.observe(header);
+    window.addEventListener('resize', update);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', update);
+      root.style.removeProperty('--app-header-height');
+    };
+  }, []);
 
   return (
-    <header className="app-header">
+    <header ref={headerRef} className="app-header">
       <div className="app-header__start">
         <HomeLink className="app-header__brand">
           <span className="app-header__logo" aria-hidden="true">

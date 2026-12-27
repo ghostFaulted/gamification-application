@@ -292,7 +292,8 @@
 }
 
 .students-table__history:hover {
-  color: var(--color-primary);
+  /* --color-link keeps AA contrast on the hovered row in the dark theme. */
+  color: var(--color-link);
 }
 
 .students-table__history:focus-visible {
