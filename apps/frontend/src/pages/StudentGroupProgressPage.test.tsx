@@ -84,14 +84,15 @@ function error(status: number): ApiHandler {
 function renderPage(
   handlers: ApiHandler[],
   pointsHandlers: ApiHandler[] = [() => jsonResponse(200, points)],
+  groupId = 'g1',
 ) {
   mockApi({
-    'GET /api/student/groups/g1/progress': handlers,
+    [`GET /api/student/groups/${groupId}/progress`]: handlers,
     'GET /api/student/points': pointsHandlers,
   });
   render(
     <MemoryRouter>
-      <StudentGroupProgressPage groupId="g1" />
+      <StudentGroupProgressPage groupId={groupId} />
     </MemoryRouter>,
   );
 }
@@ -243,6 +244,50 @@ describe('StudentGroupProgressPage', () => {
     expect(screen.queryAllByRole('button', { name: 'Historia punktów' })).toHaveLength(
       count ? 1 : 0,
     );
+  });
+
+  it('finds the group when the address has its id in capital letters', async () => {
+    renderPage(ok(), undefined, 'G1');
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Bazy danych – gr. 1' }),
+    ).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Historia punktów' })).toBeTruthy();
+  });
+
+  it('keeps the history available when the ranking fails', async () => {
+    renderPage([error(500)]);
+    expect((await screen.findByRole('alert')).textContent).toContain('rankingu');
+    fireEvent.click(await screen.findByRole('button', { name: 'Historia punktów' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Historia punktów' }));
+    expect(dialog.getByText('Bazy danych – gr. 1 · Suma: 62,5 pkt')).toBeTruthy();
+  });
+
+  it('reloads the history together with the ranking, so both show the same total', async () => {
+    renderPage(
+      [error(500), ...ok()],
+      [
+        () => jsonResponse(200, [{ ...points[0], pointsTotal: 60 }]),
+        () => jsonResponse(200, points),
+      ],
+    );
+    await screen.findByRole('button', { name: 'Historia punktów' });
+    fireEvent.click(screen.getByRole('button', { name: 'Spróbuj ponownie' }));
+
+    const summary = within(await screen.findByRole('region', { name: 'Twój postęp' }));
+    expect(summary.getByText('62,5 pkt')).toBeTruthy();
+    fireEvent.click(await summary.findByRole('button', { name: 'Historia punktów' }));
+    expect(screen.getByText('Bazy danych – gr. 1 · Suma: 62,5 pkt')).toBeTruthy();
+  });
+
+  it('shows one retry for everything when both requests fail', async () => {
+    renderPage([error(500), ...ok()], [error(500), () => jsonResponse(200, points)]);
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('button', { name: 'Historia punktów' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Spróbuj ponownie' }));
+
+    expect(await screen.findByRole('table', { name: 'Ranking grupy' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Historia punktów' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('works without the group name and history when they fail, and can retry them', async () => {

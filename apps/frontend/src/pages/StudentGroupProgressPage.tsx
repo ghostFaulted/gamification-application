@@ -71,11 +71,13 @@ export function StudentGroupProgressPage({ groupId }: { groupId: string }) {
   // The progress response has no group name or history. Without them the page still works.
   useEffect(() => {
     const controller = new AbortController();
+    // The API returns ids in lower case, but the address may have them in capitals.
+    const id = groupId.toLowerCase();
     fetchStudentPoints(controller.signal)
       .then((groups) =>
         setGroupState({
           status: 'ready',
-          group: groups.find((item) => item.groupId === groupId) ?? null,
+          group: groups.find((item) => item.groupId === id) ?? null,
         }),
       )
       .catch(() => {
@@ -84,15 +86,24 @@ export function StudentGroupProgressPage({ groupId }: { groupId: string }) {
     return () => controller.abort();
   }, [groupId, groupAttempt]);
 
+  /** Reloads the group too, so the total here and in the history come from the same moment. */
   function retry() {
     setState({ status: 'loading' });
     setAttempt((n) => n + 1);
+    retryGroup();
   }
 
   function retryGroup() {
     setGroupState({ status: 'loading' });
     setGroupAttempt((n) => n + 1);
   }
+
+  const historyButton = group && group.transactions.length > 0 && (
+    <Button variant="secondary" onClick={() => setHistoryOpen(true)}>
+      <HistoryIcon width={16} height={16} />
+      Historia punktów
+    </Button>
+  );
 
   return (
     <main className="group-view student-progress">
@@ -142,21 +153,19 @@ export function StudentGroupProgressPage({ groupId }: { groupId: string }) {
       {state.status === 'error' && (
         <div className="group-view__error">
           <Alert type="error">{state.message}</Alert>
-          <Button variant="secondary" onClick={retry}>
-            Spróbuj ponownie
-          </Button>
+          <div className="student-progress__error-actions">
+            <Button variant="secondary" onClick={retry}>
+              Spróbuj ponownie
+            </Button>
+            {historyButton}
+          </div>
         </div>
       )}
 
       {state.status === 'ready' && (
         <>
           <ProgressSummary progress={state.progress}>
-            {group && group.transactions.length > 0 && (
-              <Button variant="secondary" onClick={() => setHistoryOpen(true)}>
-                <HistoryIcon width={16} height={16} />
-                Historia punktów
-              </Button>
-            )}
+            {historyButton}
             {groupState.status === 'error' && (
               <div className="progress-summary__history-error" role="alert">
                 Nie udało się wczytać historii punktów.

@@ -13,7 +13,8 @@
 }
 
 .progress-summary__header,
-.progress-summary__history-error {
+.progress-summary__history-error,
+.student-progress__error-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
