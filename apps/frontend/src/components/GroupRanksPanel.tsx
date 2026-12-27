@@ -97,12 +97,14 @@ export function GroupRanksPanel({
     });
   }
 
-  function handleDeleted(deleted: GroupRankDto, alreadyDeleted: boolean) {
+  function handleDeleted(deleted: GroupRankDto, currentRanks: GroupRankDto[] | null) {
     focusTitleAfterDelete.current = true;
     setDeleteTarget(null);
-    updateRanks((ranks) => ranks.filter((rank) => rank.id !== deleted.id));
+    updateRanks((ranks) =>
+      currentRanks ? sortRanks(currentRanks) : ranks.filter((rank) => rank.id !== deleted.id),
+    );
     setToast(
-      alreadyDeleted
+      currentRanks
         ? { type: 'info', message: `Ranga „${deleted.name}” była już usunięta.` }
         : { type: 'success', message: `Usunięto rangę „${deleted.name}”.` },
     );

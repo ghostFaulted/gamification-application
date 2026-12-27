@@ -15,8 +15,8 @@ export function DeleteRankDialog({
   groupId: string;
   rank: GroupRankDto;
   onCancel: () => void;
-  /** alreadyDeleted: the rank was gone before this request (404). */
-  onDeleted: (rank: GroupRankDto, alreadyDeleted: boolean) => void;
+  /** currentRanks: the group's reloaded list when the rank was already gone (404), else null. */
+  onDeleted: (rank: GroupRankDto, currentRanks: GroupRankDto[] | null) => void;
 }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -25,8 +25,7 @@ export function DeleteRankDialog({
     setError(null);
     setLoading(true);
     try {
-      const result = await deleteGroupRank(groupId, rank.id);
-      onDeleted(rank, result === 'missing');
+      onDeleted(rank, await deleteGroupRank(groupId, rank.id));
     } catch (caught) {
       setError(deleteRankErrorMessage(caught));
       setLoading(false);

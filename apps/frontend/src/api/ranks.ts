@@ -42,16 +42,17 @@ export function updateGroupRank(
 
 /**
  * DELETE /api/groups/:id/ranks/:rankId. The backend answers 404 both for a missing rank and for
- * a missing group, so after a 404 the group's rank list decides: 'missing' when it loads without
- * the rank; when it cannot be loaded, its own error (404 = the group is gone) is thrown.
+ * a missing group, so after a 404 the group's rank list decides: when it loads without the rank,
+ * the rank was already gone and the current list is returned; when it cannot be loaded, its own
+ * error (404 = the group is gone) is thrown. Returns null after a normal delete (204).
  */
 export async function deleteGroupRank(
   groupId: string,
   rankId: string,
-): Promise<'deleted' | 'missing'> {
+): Promise<GroupRankDto[] | null> {
   try {
     await apiFetch<void>(rankPath(groupId, rankId), { method: 'DELETE' });
-    return 'deleted';
+    return null;
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 404) throw error;
   }
@@ -59,7 +60,7 @@ export async function deleteGroupRank(
   if (ranks.some((rank) => rank.id === rankId)) {
     throw new Error('Rank still exists after its DELETE answered 404');
   }
-  return 'missing';
+  return ranks;
 }
 
 export type RankField = 'name' | 'minPoints' | 'didacticDescription';

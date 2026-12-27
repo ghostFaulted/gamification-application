@@ -221,6 +221,23 @@ describe('GroupRanksPanel', () => {
     expect(screen.getByText('Brak rang w grupie')).toBeTruthy();
   });
 
+  it('shows the reloaded list, sorted, when the rank was already gone', async () => {
+    const adept = rank('r3', 'Adept', 50);
+    const expert = rank('r4', 'Ekspert', 200);
+    renderPanel([novice, master], {
+      // Another session deleted both ranks and added two new ones.
+      [`GET ${URL}`]: [
+        () => jsonResponse(200, [novice, master]),
+        () => jsonResponse(200, [expert, adept]),
+      ],
+      [`DELETE ${URL}/r1`]: [error(404, 'Not Found')],
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Usuń rangę Nowicjusz' }));
+    confirm(screen.getByRole('dialog', { name: 'Usuń rangę' }), 'Usuń');
+    expect(await screen.findByText('Ranga „Nowicjusz” była już usunięta.')).toBeTruthy();
+    expect(names()).toEqual(['Adept', 'Ekspert']);
+  });
+
   it.each<[string, ApiHandler, string]>([
     ['the group is gone', error(404, 'Not Found'), 'Grupa nie istnieje lub została usunięta.'],
     [
