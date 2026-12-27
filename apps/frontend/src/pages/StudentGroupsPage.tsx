@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { GroupCatalogItemDto, StudentGroupPointsDto } from '@gamification/shared';
 import { userFacingApiError } from '../api/client';
 import { fetchGroupCatalog, fetchStudentPoints, studentPointsErrorMessage } from '../api/groups';
+import { StudentProfileDialog } from '../components/StudentProfileDialog';
 import { MyPointsHistoryDialog } from '../components/StudentPointsHistoryDialog';
 import { Alert, Button } from '../components/ui';
 import { SpinnerIcon, UsersIcon } from '../components/ui/icons';
@@ -36,7 +37,14 @@ export function StudentGroupsPage() {
   const [attempt, setAttempt] = useState(0);
   const [points, setPoints] = useState<PointsState>({ status: 'loading' });
   const [pointsAttempt, setPointsAttempt] = useState(0);
+  const profileButton = useRef<HTMLButtonElement>(null);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [profileSaved, setProfileSaved] = useState(false);
   const [historyGroupId, setHistoryGroupId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (profileSaved) profileButton.current?.focus();
+  }, [profileSaved]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -97,7 +105,28 @@ export function StudentGroupsPage() {
             {statusMessage}
           </p>
         </div>
+        <Button
+          variant="secondary"
+          ref={profileButton}
+          aria-haspopup="dialog"
+          onClick={() => {
+            setProfileSaved(false);
+            setProfileOpen(true);
+          }}
+        >
+          Mój profil
+        </Button>
       </div>
+      {profileOpen && (
+        <StudentProfileDialog
+          onClose={(saved) => {
+            setProfileOpen(false);
+            setProfileSaved(saved);
+            if (!saved) profileButton.current?.focus();
+          }}
+        />
+      )}
+      {profileSaved && <Alert type="success">Profil zapisany.</Alert>}
 
       {state.status === 'loading' && (
         <p className="student-groups__loading" aria-hidden="true">

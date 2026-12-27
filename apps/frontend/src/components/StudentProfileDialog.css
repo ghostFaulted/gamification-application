@@ -1,0 +1,69 @@
+.student-profile {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.student-profile fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.student-profile legend {
+  padding: 0;
+  margin-bottom: var(--space-2);
+  font: var(--font-label-s);
+  color: var(--color-text);
+}
+
+.student-profile__avatars {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.student-profile__avatars label {
+  position: relative;
+  display: grid;
+  cursor: pointer;
+}
+
+.student-profile__avatars input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: inherit;
+}
+
+.student-profile__avatars svg {
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-1);
+  border-radius: var(--radius-md);
+  border: 2px solid transparent;
+  background: var(--color-bg);
+}
+
+.student-profile__avatars label:hover svg {
+  border-color: var(--color-border);
+}
+
+.student-profile__avatars input:checked + svg {
+  border-color: var(--color-brand);
+  background: var(--color-brand-soft);
+}
+
+.student-profile__avatars input:focus-visible + svg {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+@media (max-width: 27rem) {
+  .student-profile__avatars {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
