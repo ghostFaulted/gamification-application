@@ -38,7 +38,9 @@
 .students-table__login {
   font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
-  word-break: break-all;
+  /* Keeps normal logins on one line on phones; only very long ones break. */
+  max-width: 9rem;
+  overflow-wrap: break-word;
 }
 
 .students-table__points {
@@ -315,6 +317,17 @@
   height: 16px;
   color: var(--color-brand);
   animation: students-table-spin 0.7s linear infinite;
+}
+
+/* Less space between columns, so the wider login does not push "+ Przyznaj" further off screen. */
+@media (max-width: 480px) {
+  .students-table :is(th, td):not(:first-child) {
+    padding-left: var(--space-2);
+  }
+
+  .students-table :is(th, td):not(:last-child) {
+    padding-right: var(--space-2);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
