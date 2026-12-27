@@ -436,12 +436,99 @@ async function findStudentPointsTotal(
   return row?.pointsTotal ?? 0;
 }
 
-/** Oldest first, then by id, like ORDER BY created_at, id over both history tables. */
-function compareHistoryEntries(
-  a: { createdAt: Date; id: string },
-  b: { createdAt: Date; id: string },
-): number {
-  return a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+type PointHistoryFilter = { groupId: string } | { studentId: string };
+
+/**
+ * Manual point_transactions and activity awards (badges with amount 0) of one group or one
+ * student as a single UNION ALL, oldest first, then by id. Sorting stays in PostgreSQL:
+ * timestamptz keeps microseconds, a JS Date only milliseconds, so entries from the same
+ * millisecond would otherwise be ordered by id instead of time. A student's history is limited
+ * to groups they are still enrolled in (INNER JOIN group_students in both branches).
+ * awardedByLogin is null when the awarding account was deleted (ON DELETE SET NULL).
+ */
+function pointHistoryQuery(database: AppDatabase, filter: PointHistoryFilter) {
+  const awardedByUsers = alias(users, 'awarded_by_users');
+  const byStudent = 'studentId' in filter;
+
+  const manual = database
+    .select({
+      id: pointTransactions.id,
+      groupId: pointTransactions.groupId,
+      studentId: pointTransactions.studentId,
+      source: sql<PointHistorySource>`'manual'`.as('source'),
+      amount: sql<number>`${pointTransactions.amount}`.mapWith(Number).as('amount'),
+      comment: sql<string | null>`${pointTransactions.comment}`.as('comment'),
+      awardedBy: pointTransactions.awardedBy,
+      awardedByLogin: sql<string | null>`${awardedByUsers.login}`.as('awarded_by_login'),
+      createdAt: pointTransactions.createdAt,
+      activityId: sql<string | null>`null::uuid`.as('activity_id'),
+      activityName: sql<string | null>`null::text`.as('activity_name'),
+      badgeName: sql<string | null>`null::text`.as('badge_name'),
+    })
+    .from(pointTransactions)
+    .leftJoin(awardedByUsers, eq(pointTransactions.awardedBy, awardedByUsers.id));
+  const manualRows = byStudent
+    ? manual
+        .innerJoin(
+          groupStudents,
+          and(
+            eq(groupStudents.groupId, pointTransactions.groupId),
+            eq(groupStudents.studentId, pointTransactions.studentId),
+          ),
+        )
+        .where(eq(pointTransactions.studentId, filter.studentId))
+    : manual.where(eq(pointTransactions.groupId, filter.groupId));
+
+  const awards = database
+    .select({
+      id: activityAwards.id,
+      groupId: groupActivities.groupId,
+      studentId: activityAwards.studentId,
+      source: sql<PointHistorySource>`'activity'`.as('source'),
+      amount: awardPointsSql().mapWith(Number).as('amount'),
+      comment: sql<string | null>`null::text`.as('comment'),
+      awardedBy: activityAwards.awardedBy,
+      awardedByLogin: sql<string | null>`${awardedByUsers.login}`.as('awarded_by_login'),
+      createdAt: activityAwards.createdAt,
+      activityId: sql<string | null>`${groupActivities.id}`.as('activity_id'),
+      activityName: sql<string | null>`${groupActivities.name}`.as('activity_name'),
+      badgeName: sql<string | null>`${groupActivities.badgeName}`.as('badge_name'),
+    })
+    .from(activityAwards)
+    .innerJoin(groupActivities, eq(activityAwards.activityId, groupActivities.id))
+    .leftJoin(awardedByUsers, eq(activityAwards.awardedBy, awardedByUsers.id));
+  const awardRows = byStudent
+    ? awards
+        .innerJoin(
+          groupStudents,
+          and(
+            eq(groupStudents.groupId, groupActivities.groupId),
+            eq(groupStudents.studentId, activityAwards.studentId),
+          ),
+        )
+        .where(eq(activityAwards.studentId, filter.studentId))
+    : awards.where(eq(groupActivities.groupId, filter.groupId));
+
+  // A set operation can only order by output column names; Drizzle would render a table
+  // column by its TS key ("createdAt"), ignoring the snake_case casing.
+  return manualRows
+    .unionAll(awardRows)
+    .orderBy(asc(sql.identifier('created_at')), asc(sql.identifier('id')));
+}
+
+function historyEntry(row: PointHistoryEntryRecord): PointHistoryEntryRecord {
+  return {
+    id: row.id,
+    source: row.source,
+    amount: row.amount,
+    comment: row.comment,
+    awardedBy: row.awardedBy,
+    awardedByLogin: row.awardedByLogin,
+    createdAt: row.createdAt,
+    activityId: row.activityId,
+    activityName: row.activityName,
+    badgeName: row.badgeName,
+  };
 }
 
 /**
@@ -560,64 +647,13 @@ export async function insertPointTransaction(
   });
 }
 
-/**
- * Point history of a group: manual transactions and activity awards (badges with amount 0),
- * oldest first, then by id. awardedByLogin is null when the awarding account was deleted
- * (ON DELETE SET NULL).
- */
+/** Point history of a group (pointHistoryQuery), oldest first, then by id. */
 export async function findGroupPointTransactions(
   groupId: string,
   database: AppDatabase = db,
 ): Promise<GroupPointTransactionRecord[]> {
-  const awardedByUsers = alias(users, 'awarded_by_users');
-  const manualRows = await database
-    .select({
-      id: pointTransactions.id,
-      studentId: pointTransactions.studentId,
-      amount: pointTransactions.amount,
-      comment: pointTransactions.comment,
-      awardedBy: pointTransactions.awardedBy,
-      awardedByLogin: awardedByUsers.login,
-      createdAt: pointTransactions.createdAt,
-    })
-    .from(pointTransactions)
-    .leftJoin(awardedByUsers, eq(pointTransactions.awardedBy, awardedByUsers.id))
-    .where(eq(pointTransactions.groupId, groupId))
-    .orderBy(asc(pointTransactions.createdAt), asc(pointTransactions.id));
-
-  const awardRows = await database
-    .select({
-      id: activityAwards.id,
-      studentId: activityAwards.studentId,
-      amount: awardPointsSql().mapWith(Number),
-      awardedBy: activityAwards.awardedBy,
-      awardedByLogin: awardedByUsers.login,
-      createdAt: activityAwards.createdAt,
-      activityId: groupActivities.id,
-      activityName: groupActivities.name,
-      badgeName: groupActivities.badgeName,
-    })
-    .from(activityAwards)
-    .innerJoin(groupActivities, eq(activityAwards.activityId, groupActivities.id))
-    .leftJoin(awardedByUsers, eq(activityAwards.awardedBy, awardedByUsers.id))
-    .where(eq(groupActivities.groupId, groupId))
-    .orderBy(asc(activityAwards.createdAt), asc(activityAwards.id));
-
-  return [
-    ...manualRows.map((row): GroupPointTransactionRecord => ({
-      ...row,
-      source: 'manual',
-      amount: Number(row.amount),
-      activityId: null,
-      activityName: null,
-      badgeName: null,
-    })),
-    ...awardRows.map((row): GroupPointTransactionRecord => ({
-      ...row,
-      source: 'activity',
-      comment: null,
-    })),
-  ].sort(compareHistoryEntries);
+  const rows = await pointHistoryQuery(database, { groupId });
+  return rows.map((row) => ({ ...historyEntry(row), studentId: row.studentId }));
 }
 
 /**
@@ -676,77 +712,15 @@ export async function findStudentGroupBalances(
 }
 
 /**
- * Chronological point history (manual transactions and activity awards, badges with amount 0)
- * for one student strictly across groups they are still enrolled in (INNER JOIN group_students
- * prevents leaking unenrolled group history).
+ * Point history of one student (pointHistoryQuery) across groups they are still enrolled in,
+ * oldest first, then by id.
  */
 export async function findStudentPointTransactions(
   studentId: string,
   database: AppDatabase = db,
 ): Promise<StudentPointTransactionRecord[]> {
-  const awardedByUsers = alias(users, 'awarded_by_users');
-  const manualRows = await database
-    .select({
-      id: pointTransactions.id,
-      groupId: pointTransactions.groupId,
-      amount: pointTransactions.amount,
-      comment: pointTransactions.comment,
-      awardedBy: pointTransactions.awardedBy,
-      awardedByLogin: awardedByUsers.login,
-      createdAt: pointTransactions.createdAt,
-    })
-    .from(pointTransactions)
-    .innerJoin(
-      groupStudents,
-      and(
-        eq(groupStudents.groupId, pointTransactions.groupId),
-        eq(groupStudents.studentId, pointTransactions.studentId),
-      ),
-    )
-    .leftJoin(awardedByUsers, eq(pointTransactions.awardedBy, awardedByUsers.id))
-    .where(eq(pointTransactions.studentId, studentId))
-    .orderBy(asc(pointTransactions.createdAt), asc(pointTransactions.id));
-
-  const awardRows = await database
-    .select({
-      id: activityAwards.id,
-      groupId: groupActivities.groupId,
-      amount: awardPointsSql().mapWith(Number),
-      awardedBy: activityAwards.awardedBy,
-      awardedByLogin: awardedByUsers.login,
-      createdAt: activityAwards.createdAt,
-      activityId: groupActivities.id,
-      activityName: groupActivities.name,
-      badgeName: groupActivities.badgeName,
-    })
-    .from(activityAwards)
-    .innerJoin(groupActivities, eq(activityAwards.activityId, groupActivities.id))
-    .innerJoin(
-      groupStudents,
-      and(
-        eq(groupStudents.groupId, groupActivities.groupId),
-        eq(groupStudents.studentId, activityAwards.studentId),
-      ),
-    )
-    .leftJoin(awardedByUsers, eq(activityAwards.awardedBy, awardedByUsers.id))
-    .where(eq(activityAwards.studentId, studentId))
-    .orderBy(asc(activityAwards.createdAt), asc(activityAwards.id));
-
-  return [
-    ...manualRows.map((row): StudentPointTransactionRecord => ({
-      ...row,
-      source: 'manual',
-      amount: Number(row.amount),
-      activityId: null,
-      activityName: null,
-      badgeName: null,
-    })),
-    ...awardRows.map((row): StudentPointTransactionRecord => ({
-      ...row,
-      source: 'activity',
-      comment: null,
-    })),
-  ].sort(compareHistoryEntries);
+  const rows = await pointHistoryQuery(database, { studentId });
+  return rows.map((row) => ({ ...historyEntry(row), groupId: row.groupId }));
 }
 
 /**

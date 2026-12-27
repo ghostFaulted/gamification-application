@@ -176,7 +176,7 @@ export function GroupActivitiesPanel({
   }
 
   /**
-   * Awards of an activity changed in the grading dialog: reload the list so "Przyznane nagrody"
+   * Awards changed after grading, import or deletion: reload the list so "Przyznane nagrody"
    * (awardCount) is current, and let the page reload the students' pointsTotal.
    */
   function handleAwardsChanged() {
@@ -187,7 +187,6 @@ export function GroupActivitiesPanel({
 
   function handleDeleted(activity: { id: string; name: string }) {
     setDeleteTarget(null);
-    listVersion.current += 1;
     setState((current) =>
       current.status === 'ready'
         ? {
@@ -198,7 +197,7 @@ export function GroupActivitiesPanel({
     );
     focusTitleAfterDelete.current = true;
     setToast({ type: 'success', message: 'Usunięto aktywność „' + activity.name + '”.' });
-    void reload();
+    handleAwardsChanged();
   }
 
   function closeImport() {

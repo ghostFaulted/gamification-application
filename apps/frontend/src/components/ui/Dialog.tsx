@@ -14,6 +14,8 @@ export interface DialogProps {
   cancelVariant?: 'secondary' | 'danger-secondary';
   /** Hides the cancel button, for read-only dialogs closed with the confirm button. */
   hideCancel?: boolean;
+  /** Focus Cancel and require explicit activation of the confirm button. */
+  focusCancel?: boolean;
   /** Decorative icon shown in a tinted tile next to the title. */
   icon?: ReactNode;
   iconTone?: 'brand' | 'danger';
@@ -36,6 +38,7 @@ export function Dialog({
   confirmVariant = 'primary',
   cancelVariant = 'secondary',
   hideCancel = false,
+  focusCancel = false,
   icon,
   iconTone = 'brand',
   className,
@@ -43,6 +46,7 @@ export function Dialog({
   onConfirm,
 }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const titleId = 'ui-dialog-title';
   const bodyId = 'ui-dialog-body';
@@ -60,7 +64,9 @@ export function Dialog({
               : node.hasAttribute('autofocus'),
           )
         : undefined;
-      if (autofocus) {
+      if (focusCancel && cancelRef.current) {
+        cancelRef.current.focus();
+      } else if (autofocus) {
         autofocus.focus();
       } else if (!body?.contains(document.activeElement)) {
         confirmRef.current?.focus();
@@ -68,7 +74,7 @@ export function Dialog({
     } else if (el.open) {
       el.close();
     }
-  }, [open]);
+  }, [open, focusCancel]);
 
   function requestCancel() {
     if (confirmLoading) return;
@@ -85,6 +91,7 @@ export function Dialog({
   }
 
   function onDialogKeyDown(event: KeyboardEvent<HTMLDialogElement>) {
+    if (focusCancel) return;
     if (event.key !== 'Enter' || isComposingKey(event)) return;
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
@@ -131,7 +138,12 @@ export function Dialog({
       </div>
       <div className="ui-dialog__actions">
         {!hideCancel && (
-          <Button variant={cancelVariant} onClick={requestCancel} disabled={confirmLoading}>
+          <Button
+            ref={cancelRef}
+            variant={cancelVariant}
+            onClick={requestCancel}
+            disabled={confirmLoading}
+          >
             Anuluj
           </Button>
         )}

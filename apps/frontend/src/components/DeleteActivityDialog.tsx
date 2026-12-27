@@ -46,6 +46,7 @@ export function DeleteActivityDialog({
       iconTone="danger"
       confirmLabel="Usuń"
       confirmVariant="danger"
+      focusCancel
       confirmLoading={loading}
       onCancel={onCancel}
       onConfirm={() => void confirm()}

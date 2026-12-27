@@ -128,6 +128,30 @@ function FieldsHost({
 }
 
 describe('Dialog Enter to confirm', () => {
+  it('focuses Anuluj and requires explicit confirmation when focusCancel is set', () => {
+    const onConfirm = vi.fn();
+    render(
+      <Dialog
+        open
+        focusCancel
+        title="Usuń aktywność"
+        confirmLabel="Usuń"
+        onCancel={vi.fn()}
+        onConfirm={onConfirm}
+      >
+        <p>Tej operacji nie można cofnąć.</p>
+      </Dialog>,
+    );
+    const cancel = screen.getByRole('button', { name: 'Anuluj' });
+    expect(document.activeElement).toBe(cancel);
+    fireEvent.keyDown(cancel, { key: 'Enter' });
+    fireEvent.keyDown(screen.getByText('Tej operacji nie można cofnąć.'), { key: 'Enter' });
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Usuń' }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
   it('confirms from an input and from the confirm button when valid', () => {
     const onConfirm = vi.fn();
     render(<FieldsHost onConfirm={onConfirm} />);
