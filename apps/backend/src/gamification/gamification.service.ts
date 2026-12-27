@@ -1,9 +1,21 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { isAvatarId, type GroupRankDto, type StudentProfileDto } from '@gamification/shared';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  isAvatarId,
+  type GroupRankDto,
+  type GroupRankProgressDto,
+  type StudentGroupProgressDto,
+  type StudentProfileDto,
+} from '@gamification/shared';
 import {
   DuplicateGroupRankMinPointsError,
   DuplicateStudentNicknameError,
   GamificationRepository,
+  GroupsRepository,
   type GroupRankRecord,
   type StudentProfileRecord,
 } from '../db';
@@ -11,6 +23,11 @@ import type {
   ValidatedCreateGroupRankInput,
   ValidatedUpdateGroupRankInput,
 } from './group-ranks.validation';
+import {
+  compareLeaderboardMembers,
+  resolveRankProgress,
+  studentDisplayName,
+} from './rank-progress';
 import type { ValidatedUpdateStudentProfileInput } from './student-profile.validation';
 
 function toStudentProfileDto(record: StudentProfileRecord | null): StudentProfileDto {
@@ -32,9 +49,20 @@ function toGroupRankDto(record: GroupRankRecord): GroupRankDto {
   };
 }
 
+function toGroupRankProgressDto(rank: GroupRankRecord): GroupRankProgressDto {
+  return {
+    name: rank.name,
+    minPoints: rank.minPoints,
+    didacticDescription: rank.didacticDescription,
+  };
+}
+
 @Injectable()
 export class GamificationService {
-  constructor(private readonly repository: GamificationRepository) {}
+  constructor(
+    private readonly repository: GamificationRepository,
+    private readonly groupsRepository: GroupsRepository,
+  ) {}
 
   async getStudentProfile(userId: string): Promise<StudentProfileDto> {
     const record = await this.repository.findStudentProfileByUserId(userId);
@@ -105,5 +133,45 @@ export class GamificationService {
     if (!deleted) {
       throw new NotFoundException('Rank not found');
     }
+  }
+
+  async getStudentGroupProgress(
+    studentId: string,
+    groupId: string,
+  ): Promise<StudentGroupProgressDto> {
+    const inGroup = await this.groupsRepository.isStudentInGroup(groupId, studentId);
+    if (!inGroup) {
+      throw new ForbiddenException('You are not a member of this group');
+    }
+
+    const [rankRecords, members] = await Promise.all([
+      this.repository.listGroupRanks(groupId),
+      this.repository.listGroupProgressMembers(groupId),
+    ]);
+    const ranks = rankRecords.map(toGroupRankProgressDto);
+    const mine = members.find((member) => member.studentId === studentId);
+    const pointsTotal = mine?.pointsTotal ?? 0;
+    const progress = resolveRankProgress(pointsTotal, ranks);
+
+    const leaderboard = [...members].sort(compareLeaderboardMembers).map((member, index) => {
+      const memberProgress = resolveRankProgress(member.pointsTotal, ranks);
+      return {
+        position: index + 1,
+        displayName: studentDisplayName(member.nickname, member.displayNumber),
+        avatarId: member.avatarId && isAvatarId(member.avatarId) ? member.avatarId : null,
+        pointsTotal: member.pointsTotal,
+        rankName: memberProgress.currentRank?.name ?? null,
+        isMe: member.studentId === studentId,
+      };
+    });
+
+    return {
+      pointsTotal,
+      currentRank: progress.currentRank,
+      nextRank: progress.nextRank,
+      pointsToNextRank: progress.pointsToNextRank,
+      ranks,
+      leaderboard,
+    };
   }
 }

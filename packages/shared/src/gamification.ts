@@ -90,3 +90,32 @@ export interface UpdateGroupRankRequest {
   minPoints?: number;
   didacticDescription?: string | null;
 }
+
+/** Rank snapshot shown in student progress: name, threshold and didactic description. */
+export interface GroupRankProgressDto {
+  name: string;
+  minPoints: number;
+  didacticDescription: string | null;
+}
+
+/** One anonymous leaderboard row. Never includes another student's login or id. */
+export interface GroupLeaderboardEntryDto {
+  position: number;
+  /** Nickname when set; otherwise `Student #N` with N from assignment order. */
+  displayName: string;
+  avatarId: AvatarId | null;
+  pointsTotal: number;
+  rankName: string | null;
+  isMe: boolean;
+}
+
+/** Response of GET /api/student/groups/:id/progress. */
+export interface StudentGroupProgressDto {
+  pointsTotal: number;
+  currentRank: GroupRankProgressDto | null;
+  nextRank: GroupRankProgressDto | null;
+  /** Points still needed for nextRank; null when there is no next rank. */
+  pointsToNextRank: number | null;
+  ranks: GroupRankProgressDto[];
+  leaderboard: GroupLeaderboardEntryDto[];
+}

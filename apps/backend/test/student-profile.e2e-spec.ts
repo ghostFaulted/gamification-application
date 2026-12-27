@@ -10,6 +10,7 @@ import {
   DuplicateStudentNicknameError,
   GamificationRepository,
   type CreateGroupRankData,
+  type GroupProgressMemberRecord,
   type GroupRankRecord,
   type StudentProfileRecord,
   type UpdateGroupRankData,
@@ -108,6 +109,10 @@ class InMemoryGamificationRepository extends GamificationRepository {
 
   async deleteGroupRank(): Promise<boolean> {
     return false;
+  }
+
+  async listGroupProgressMembers(): Promise<GroupProgressMemberRecord[]> {
+    return [];
   }
 }
 
