@@ -38,8 +38,9 @@
 .students-table__login {
   font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
-  /* Keeps normal logins on one line on phones; only very long ones break. */
-  max-width: 9rem;
+  /* On phones a login like s500001 stays on one line; a longer one breaks, so it does not push
+     "+ Przyznaj" off screen. */
+  max-width: 5rem;
   overflow-wrap: break-word;
 }
 
