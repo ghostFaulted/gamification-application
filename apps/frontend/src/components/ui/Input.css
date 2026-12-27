@@ -22,7 +22,7 @@
 }
 
 .ui-input__field:focus-within {
-  border-color: var(--color-brand);
+  border-color: var(--color-primary);
   box-shadow: var(--focus-ring);
 }
 
@@ -43,7 +43,7 @@
   flex: 1;
   min-width: 0;
   box-sizing: border-box;
-  padding: 10px var(--space-3);
+  padding: 9px 14px;
   border: none;
   border-radius: var(--radius-md);
   background: transparent;
@@ -74,8 +74,9 @@
   border: none;
   border-radius: var(--radius-md);
   background: none;
-  color: var(--color-brand);
+  color: var(--color-link);
   font: var(--font-label-s);
+  font-size: 13px;
   cursor: pointer;
 }
 

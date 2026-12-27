@@ -13,7 +13,7 @@ import {
 } from '../api/activities';
 import { activityRewardLabel } from '../activities/activityForm';
 import { Alert, Button } from './ui';
-import { SpinnerIcon } from './ui/icons';
+import { PlusIcon, SpinnerIcon } from './ui/icons';
 import { ActivityForm } from './ActivityForm';
 import { ActivityGradingDialog } from './ActivityGradingDialog';
 import { DeleteActivityDialog } from './DeleteActivityDialog';
@@ -249,6 +249,7 @@ export function GroupActivitiesPanel({
           className="activities__add"
           onClick={() => openDialog(() => setForm({ mode: 'create' }))}
         >
+          <PlusIcon />
           Dodaj aktywność
         </Button>
       </div>
@@ -281,29 +282,40 @@ export function GroupActivitiesPanel({
 
       {state.status === 'ready' && state.activities.length > 0 && (
         <div className="activities__wrap">
-          <table className="activities__table">
+          <table className="activities__table" role="table">
             <thead>
-              <tr>
-                <th scope="col">Nazwa</th>
-                <th scope="col">Nagroda</th>
-                <th scope="col" className="activities__count">
+              <tr role="row">
+                <th scope="col" role="columnheader">
+                  Nazwa
+                </th>
+                <th scope="col" role="columnheader">
+                  Nagroda
+                </th>
+                <th scope="col" role="columnheader" className="activities__count">
                   Przyznane nagrody
                 </th>
-                <th scope="col" className="activities__actions">
+                <th scope="col" role="columnheader" className="activities__actions">
                   Akcje
                 </th>
               </tr>
             </thead>
             <tbody>
               {state.activities.map((activity) => (
-                <tr key={activity.id}>
-                  <td className="activities__name">
+                <tr key={activity.id} role="row">
+                  <td role="cell" className="activities__name">
                     <span className="activities__name-text">{activity.name}</span>
                     {activity.description && (
                       <span className="activities__description">{activity.description}</span>
                     )}
                   </td>
-                  <td className="activities__reward">
+                  <td
+                    role="cell"
+                    className={
+                      activity.rewardType === 'badge'
+                        ? 'activities__reward activities__reward--badge'
+                        : 'activities__reward'
+                    }
+                  >
                     {activityRewardLabel(activity)}
                     {activityTypeLocked(activity) && (
                       <span
@@ -314,8 +326,10 @@ export function GroupActivitiesPanel({
                       </span>
                     )}
                   </td>
-                  <td className="activities__count">{activity.awardCount}</td>
-                  <td className="activities__actions">
+                  <td role="cell" className="activities__count">
+                    {activity.awardCount}
+                  </td>
+                  <td role="cell" className="activities__actions">
                     <div className="activities__row-actions">
                       <Button
                         variant="secondary"

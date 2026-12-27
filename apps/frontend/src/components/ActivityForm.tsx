@@ -26,6 +26,7 @@ import {
 } from '../activities/activityForm';
 import { Alert, Combobox, Dialog, Input } from './ui';
 import './ActivityForm.css';
+import { PlusIcon } from './ui/icons';
 
 export interface ActivityFormProps {
   groupId: string;
@@ -145,6 +146,7 @@ export function ActivityForm({ groupId, activity, onCancel, onSaved }: ActivityF
     <Dialog
       open
       title={isEdit ? 'Edycja aktywności' : 'Nowa aktywność'}
+      icon={<PlusIcon />}
       confirmLabel={isEdit ? 'Zapisz zmiany' : 'Dodaj aktywność'}
       confirmLoading={submitting}
       className="activity-form"

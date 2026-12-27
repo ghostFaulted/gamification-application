@@ -5,12 +5,20 @@ import { userFacingApiError } from '../api/client';
 import { fetchGroups } from '../api/groups';
 import { useAuth } from '../auth/AuthContext';
 import { Alert, Button, ButtonLink } from '../components/ui';
-import { SpinnerIcon, UsersIcon } from '../components/ui/icons';
+import {
+  ArrowRightIcon,
+  BookIcon,
+  PlusIcon,
+  SpinnerIcon,
+  UploadIcon,
+  UsersIcon,
+} from '../components/ui/icons';
 import {
   COURSES_PATH,
   GROUP_NEW_PATH,
   groupEditPath,
   groupImportPath,
+  ROLE_LABELS,
   groupPath,
 } from '../routes/roles';
 import './LecturerGroupsPage.css';
@@ -76,6 +84,12 @@ export function LecturerGroupsPage() {
 
       <div className="groups__header">
         <div>
+          {user && (
+            <p className="page-eyebrow">
+              {ROLE_LABELS[user.role]}
+              {state.status === 'ready' && eyebrowSemester(state.groups)}
+            </p>
+          )}
           <h1 className="groups__title">{title}</h1>
           {state.status === 'ready' && state.groups.length > 0 && (
             <p className="groups__subtitle">{subtitle(state.groups)}</p>
@@ -83,9 +97,11 @@ export function LecturerGroupsPage() {
         </div>
         <div className="groups__actions">
           <ButtonLink to={COURSES_PATH} variant="secondary">
+            <BookIcon />
             Zarządzaj przedmiotami
           </ButtonLink>
-          <ButtonLink to={GROUP_NEW_PATH} variant="secondary">
+          <ButtonLink to={GROUP_NEW_PATH}>
+            <PlusIcon />
             Nowa grupa
           </ButtonLink>
         </div>
@@ -128,6 +144,15 @@ export function LecturerGroupsPage() {
               <GroupCard group={group} />
             </li>
           ))}
+          <li>
+            <Link to={GROUP_NEW_PATH} className="groups__new-card">
+              <span className="groups__new-icon" aria-hidden="true">
+                <PlusIcon />
+              </span>
+              <span className="groups__new-title">Utwórz nową grupę</span>
+              <span className="groups__new-text">Wybierz przedmiot i nadaj nazwę</span>
+            </Link>
+          </li>
         </ul>
       )}
 
@@ -157,13 +182,19 @@ function GroupCard({ group }: { group: GroupDto }) {
   }
 
   return (
-    <article className="group-card" onClick={handleCardClick}>
+    <article className="group-card deco-corner" onClick={handleCardClick}>
       <div className="group-card__top">
-        <h2 className="group-card__name">
-          <Link to={detailsPath} className="group-card__link">
-            {group.name}
-          </Link>
-        </h2>
+        <span className="course-tile" aria-hidden="true">
+          {group.courseCode ?? group.courseName.slice(0, 2).toUpperCase()}
+        </span>
+        <div className="group-card__heading">
+          <h2 className="group-card__name">
+            <Link to={detailsPath} className="group-card__link">
+              {group.name}
+            </Link>
+          </h2>
+          <p className="group-card__meta">{meta}</p>
+        </div>
         <div className="group-card__actions">
           <ButtonLink
             to={groupEditPath(group.id)}
@@ -175,14 +206,19 @@ function GroupCard({ group }: { group: GroupDto }) {
           </ButtonLink>
         </div>
       </div>
-      <p className="group-card__meta">{meta}</p>
       {group.description && <p className="group-card__description">{group.description}</p>}
 
       {group.studentCount > 0 ? (
-        <p className="group-card__count">
-          <UsersIcon className="group-card__icon" />
-          {studentCountLabel(group.studentCount)}
-        </p>
+        <div className="group-card__footer">
+          <p className="group-card__count">
+            <UsersIcon className="group-card__icon" width={16} height={16} />
+            {studentCountLabel(group.studentCount)}
+          </p>
+          <span className="group-card__open" aria-hidden="true">
+            Otwórz
+            <ArrowRightIcon />
+          </span>
+        </div>
       ) : (
         <div className="group-card__empty">
           <UsersIcon className="group-card__icon" />
@@ -195,12 +231,20 @@ function GroupCard({ group }: { group: GroupDto }) {
             variant="secondary"
             aria-label={`Import studentów z CSV do grupy ${group.name}`}
           >
+            <UploadIcon width={16} height={16} />
             Import studentów z CSV
           </ButtonLink>
         </div>
       )}
     </article>
   );
+}
+
+/** " / Semestr zimowy 2026/2027" for the eyebrow label, when all groups share one semester. */
+function eyebrowSemester(groups: GroupDto[]): string {
+  const semesters = new Set(groups.map((group) => group.semester));
+  const [semester] = semesters;
+  return semesters.size === 1 && semester ? ' / Semestr ' + semester : '';
 }
 
 /** "Semestr zimowy 2026/2027 · 3 grupy zajęciowe"; the semester only if all groups share it. */

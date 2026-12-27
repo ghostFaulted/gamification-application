@@ -19,6 +19,7 @@ import {
 } from '../activities/csvHeaders';
 import { Alert, Dialog } from './ui';
 import './ImportActivityResultsDialog.css';
+import { UploadIcon } from './ui/icons';
 
 export interface ImportActivityResultsDialogProps {
   groupId: string;
@@ -240,6 +241,7 @@ export function ImportActivityResultsDialog({
     <Dialog
       open
       title={report ? 'Raport importu wyników' : `Import wyników: ${activity.name}`}
+      icon={<UploadIcon />}
       confirmLabel={report ? 'Zamknij' : 'Importuj'}
       confirmLoading={submitting}
       confirmDisabled={reading}

@@ -23,17 +23,24 @@
   cursor: not-allowed;
 }
 
+/* Disabled (not loading) buttons use the disabled tokens instead of fading, so text keeps AA contrast. */
+.ui-button.ui-button:disabled:not(.ui-button--loading) {
+  border-color: var(--color-divider);
+  background: var(--color-disabled-bg);
+  color: var(--color-disabled-text);
+  opacity: 1;
+}
+
 .ui-button--primary {
-  min-height: 48px;
-  /* Figma: 12px 20px; 1px less vertically for the (transparent) border. */
-  padding: 11px var(--space-5);
-  background: var(--color-brand);
-  color: var(--color-on-brand);
-  font: var(--font-label-m);
+  min-height: 38px;
+  padding: 7px var(--space-4);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font: var(--font-label-s);
 }
 
 .ui-button--primary:hover:not(:disabled) {
-  background: var(--color-brand-hover);
+  background: var(--color-primary-hover);
 }
 
 .ui-button--secondary {
@@ -49,6 +56,20 @@
 .ui-button--secondary:hover:not(:disabled) {
   border-color: var(--color-brand);
   color: var(--color-brand);
+}
+
+/* Quiet action without a border (e.g. sign out in the header). */
+.ui-button--ghost {
+  min-height: 38px;
+  padding: 7px var(--space-3);
+  background: transparent;
+  color: var(--color-text-muted);
+  font: var(--font-label-s);
+}
+
+.ui-button--ghost:hover:not(:disabled) {
+  background: var(--color-bg-subtle);
+  color: var(--color-text);
 }
 
 .ui-button--loading:disabled {
@@ -75,13 +96,13 @@
 .ui-button--danger {
   min-height: 38px;
   padding: 7px var(--space-4);
-  background: var(--color-danger);
-  color: #fff;
+  background: var(--color-danger-solid);
+  color: var(--color-on-danger);
   font: var(--font-label-s);
 }
 
 .ui-button--danger:hover:not(:disabled) {
-  background: var(--color-danger-text);
+  background: var(--color-danger-solid-hover);
 }
 
 /* Unobtrusive destructive action, same size as secondary. */

@@ -9,6 +9,7 @@ import {
   pointsHistoryErrorMessage,
   studentPointsEntry,
 } from '../api/groups';
+import { useAuth } from '../auth/AuthContext';
 import { AwardPointsDialog } from '../components/AwardPointsDialog';
 import { DeleteStudentDialog } from '../components/DeleteStudentDialog';
 import { ImportError, validateCsvFile } from '../api/users';
@@ -19,13 +20,20 @@ import {
   type StudentPointsHistoryView,
 } from '../components/StudentPointsHistoryDialog';
 import { Alert, Button, ButtonLink } from '../components/ui';
-import { AlertCircleIcon, SpinnerIcon } from '../components/ui/icons';
+import {
+  AlertCircleIcon,
+  EditIcon,
+  SpinnerIcon,
+  UploadIcon,
+  UsersIcon,
+} from '../components/ui/icons';
 import { awardSuccessToast } from '../points';
-import { GROUPS_LIST_PATH } from '../routes/roles';
+import { GROUPS_LIST_PATH, ROLE_LABELS, groupEditPath } from '../routes/roles';
 import {
   groupMeta,
   importSummary,
   importSummaryType,
+  studentCountLabel,
   toGroupLoadError,
   type GroupLoadError,
 } from './groupDetails';
@@ -48,6 +56,7 @@ const LIST_REFRESH_FAILED = 'Nie udało się odświeżyć listy studentów.';
 
 /** Group details with its students (SCRUM-78, Figma "06 Grupa po imporcie"). */
 export function GroupDetailsPage({ groupId }: { groupId: string }) {
+  const { user } = useAuth();
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   // Bumped to load the group again: "Spróbuj ponownie" (with the spinner).
   const [attempt, setAttempt] = useState(0);
@@ -342,12 +351,32 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
       {state.status === 'ready' && (
         <>
           <header className="group-view__header">
-            <div>
-              <h1 className="group-view__title">{state.group.name}</h1>
-              <p className="group-view__meta">{groupMeta(state.group, state.students.length)}</p>
-              {state.group.description && (
-                <p className="group-view__description">{state.group.description}</p>
-              )}
+            <div className="group-view__identity">
+              <span className="course-tile group-view__tile" aria-hidden="true">
+                {state.group.courseCode ?? state.group.courseName.slice(0, 2).toUpperCase()}
+              </span>
+              <div>
+                {user && <p className="page-eyebrow">{ROLE_LABELS[user.role]} / Grupa zajęciowa</p>}
+                <h1 className="group-view__title">{state.group.name}</h1>
+                <p className="group-view__meta group-view__meta--text">
+                  {groupMeta(state.group, state.students.length)}
+                </p>
+                <ul className="group-view__chips" aria-hidden="true">
+                  <li className="chip">
+                    {state.group.courseCode
+                      ? state.group.courseName + ' (' + state.group.courseCode + ')'
+                      : state.group.courseName}
+                  </li>
+                  {state.group.semester && <li className="chip">{state.group.semester}</li>}
+                  <li className="chip">
+                    <UsersIcon width={14} height={14} />
+                    {studentCountLabel(state.students.length)}
+                  </li>
+                </ul>
+                {state.group.description && (
+                  <p className="group-view__description">{state.group.description}</p>
+                )}
+              </div>
             </div>
             <input
               ref={fileInput}
@@ -364,8 +393,13 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
                 loading={importState.status === 'uploading'}
                 onClick={() => fileInput.current?.click()}
               >
+                <UploadIcon width={16} height={16} />
                 {importState.status === 'uploading' ? 'Importowanie…' : 'Import studentów z CSV'}
               </Button>
+              <ButtonLink to={groupEditPath(state.group.id)} variant="secondary">
+                <EditIcon />
+                Edytuj grupę
+              </ButtonLink>
             </div>
           </header>
 
@@ -384,24 +418,26 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
             </div>
           )}
 
-          <GroupStudentsPanel
-            groupId={state.group.id}
-            students={state.students}
-            onAward={(student, amountText) => setAwardTarget({ student, amountText })}
-            onShowHistory={(student) => void openHistory(student)}
-            historyLoadingId={historyLoadingId}
-            onAwarded={applyAwardResult}
-            onAwardError={(message) => setToast({ type: 'error', message })}
-            externalAward={externalAward}
-            onRemove={openRemoveDialog}
-            titleRef={studentsTitle}
-          />
+          <div className="group-view__columns">
+            <GroupStudentsPanel
+              groupId={state.group.id}
+              students={state.students}
+              onAward={(student, amountText) => setAwardTarget({ student, amountText })}
+              onShowHistory={(student) => void openHistory(student)}
+              historyLoadingId={historyLoadingId}
+              onAwarded={applyAwardResult}
+              onAwardError={(message) => setToast({ type: 'error', message })}
+              externalAward={externalAward}
+              onRemove={openRemoveDialog}
+              titleRef={studentsTitle}
+            />
 
-          <GroupActivitiesPanel
-            groupId={state.group.id}
-            onDialogOpen={cancelHistory}
-            onAwardsChanged={() => void refreshStudents()}
-          />
+            <GroupActivitiesPanel
+              groupId={state.group.id}
+              onDialogOpen={cancelHistory}
+              onAwardsChanged={() => void refreshStudents()}
+            />
+          </div>
 
           {removeTarget && (
             <DeleteStudentDialog

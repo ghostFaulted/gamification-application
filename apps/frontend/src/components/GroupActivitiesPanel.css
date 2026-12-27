@@ -6,12 +6,19 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2) var(--space-3);
-  padding-right: var(--space-3);
+  padding-right: var(--space-5);
+}
+
+.activities__header .group-view__panel-title {
+  overflow-wrap: anywhere;
 }
 
 .activities .activities__add {
+  flex-shrink: 0;
+  font-size: 13px;
   min-height: 0;
-  padding: var(--space-1) var(--space-3);
+  height: 32px;
+  padding: 0 var(--space-3);
 }
 
 .activities__loading {
@@ -28,74 +35,119 @@
   border-top: 1px solid var(--color-divider);
 }
 
+/* The table is shown as a compact list in the side column; the table roles keep its semantics. */
 .activities__wrap {
   overflow-x: auto;
 }
 
+.activities__table,
+.activities__table tbody,
+.activities__table tr,
+.activities__table td {
+  display: block;
+}
+
 .activities__table {
-  width: 100%;
-  border-collapse: collapse;
   font: var(--font-body-s);
   color: var(--color-text);
 }
 
-.activities__table th,
-.activities__table td {
-  padding: 10px var(--space-3);
-  text-align: left;
-  border-top: 1px solid var(--color-divider);
-  vertical-align: middle;
+.activities__table thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
-.activities__table th {
-  background: var(--color-bg-subtle);
-  font: var(--font-label-s);
-  color: var(--color-text-muted);
+.activities__table tr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--color-divider);
+}
+
+.activities__table td {
+  padding: 0;
+}
+
+.activities__name {
+  grid-column: 1 / -1;
 }
 
 .activities__name-text {
   display: block;
-  font-weight: 500;
+  font-weight: var(--font-weight-semibold);
   word-break: break-word;
 }
 
 .activities__description {
   display: block;
-  margin-top: var(--space-1);
+  font: var(--font-caption);
   color: var(--color-text-muted);
   word-break: break-word;
 }
 
-.activities__reward {
+.activities__table td.activities__reward {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  justify-self: start;
+  padding: 2px 10px;
+  border: 1px solid var(--color-brand-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-brand-soft);
+  font: var(--font-caption);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-brand);
   white-space: nowrap;
+}
+
+.activities__table td.activities__reward--badge {
+  border-color: var(--color-badge-border);
+  background: var(--color-badge-soft);
+  color: var(--color-badge);
 }
 
 .activities__locked {
-  display: block;
-  font-size: 12px;
+  font-size: 11px;
+  font-weight: var(--font-weight-regular);
   color: var(--color-text-muted);
 }
 
-.activities__table th.activities__count,
 .activities__table td.activities__count {
-  width: 8rem;
-  text-align: center;
+  justify-self: end;
+  font: var(--font-caption);
+  color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
 }
 
+.activities__count::before {
+  content: 'Przyznano: ';
+}
+
 .activities__actions {
-  width: 1%;
-  white-space: nowrap;
+  grid-column: 1 / -1;
 }
 
 .activities__row-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
   gap: var(--space-2);
 }
 
 .activities__row-actions .ui-button {
   min-height: 0;
-  padding: var(--space-1) var(--space-3);
+  height: 30px;
+  padding: 0 var(--space-3);
+  font-size: 13px;
+}
+
+.activities__row-actions .ui-button--danger-secondary {
+  border-color: transparent;
+  background: transparent;
 }

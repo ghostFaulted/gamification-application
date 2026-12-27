@@ -8,7 +8,7 @@ import { fetchGroupPoints, pointsHistoryErrorMessage, studentPointsEntry } from 
 import { formatPoints } from '../points';
 import { PointsHistoryList } from './PointsHistoryList';
 import { Alert, Button, Dialog } from './ui';
-import { SpinnerIcon } from './ui/icons';
+import { HistoryIcon, SpinnerIcon } from './ui/icons';
 import './StudentPointsHistoryDialog.css';
 
 /** Total and transactions shown in the history, from either points endpoint. */
@@ -78,6 +78,7 @@ function PointsHistoryDialog({
       hideCancel
       className="points-history-dialog"
       title="Historia punktów"
+      icon={<HistoryIcon />}
       confirmLabel="Zamknij"
       onCancel={onClose}
       onConfirm={onClose}

@@ -5,7 +5,7 @@ import { useAuth } from '../auth/AuthContext';
 import { CourseForm } from '../components/CourseForm';
 import { DeleteCourseDialog, type DeleteCourseTarget } from '../components/DeleteCourseDialog';
 import { Alert, Button, ButtonLink } from '../components/ui';
-import { SpinnerIcon } from '../components/ui/icons';
+import { EditIcon, PlusIcon, SpinnerIcon } from '../components/ui/icons';
 import {
   DEGREE_LEVEL_LABELS,
   SEMESTER_LABELS,
@@ -103,6 +103,7 @@ export function CoursesPage() {
 
       <div className="courses__header">
         <div>
+          <p className="page-eyebrow">{isAdmin ? 'Administrator' : 'Prowadzący'} / Przedmioty</p>
           <h1 className="courses__title">Przedmioty</h1>
           {state.status === 'ready' && courses.length > 0 && (
             <p className="courses__subtitle">{courseCountLabel(courses.length)}</p>
@@ -113,7 +114,10 @@ export function CoursesPage() {
             {isAdmin ? 'Grupy' : 'Moje grupy'}
           </ButtonLink>
           {state.status === 'ready' && (
-            <Button onClick={() => setDialog({ type: 'create' })}>Dodaj przedmiot</Button>
+            <Button onClick={() => setDialog({ type: 'create' })}>
+              <PlusIcon />
+              Dodaj przedmiot
+            </Button>
           )}
         </div>
       </div>
@@ -177,19 +181,32 @@ export function CoursesPage() {
                   return (
                     <tr key={course.id}>
                       <td>
-                        <span className="courses-table__name">{course.name}</span>
-                        {course.description && (
-                          <span className="courses-table__description">{course.description}</span>
-                        )}
+                        <div className="courses-table__course">
+                          <span className="course-tile course-tile--sm" aria-hidden="true">
+                            {course.code ?? course.name.slice(0, 2).toUpperCase()}
+                          </span>
+                          <div>
+                            <span className="courses-table__name">{course.name}</span>
+                            {course.description && (
+                              <span className="courses-table__description">
+                                {course.description}
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </td>
-                      <td className="courses-table__code">{course.code ?? '—'}</td>
+                      <td className="courses-table__code">
+                        {course.code ? <span className="chip chip--code">{course.code}</span> : '—'}
+                      </td>
                       <td>{course.academicYear}</td>
                       <td>{SEMESTER_LABELS[course.semester]}</td>
                       <td>
                         {DEGREE_LEVEL_LABELS[course.degreeLevel]},{' '}
                         {STUDY_FORM_LABELS[course.studyForm]}
                       </td>
-                      <td className="courses-table__count">{course.groupCount}</td>
+                      <td className="courses-table__count">
+                        <span className="chip courses-table__count-chip">{course.groupCount}</span>
+                      </td>
                       <td className="courses-table__actions">
                         <div className="courses-table__buttons">
                           <Button
@@ -198,6 +215,7 @@ export function CoursesPage() {
                             aria-label={`Edytuj przedmiot ${course.name}`}
                             onClick={() => setDialog({ type: 'edit', course })}
                           >
+                            <EditIcon />
                             Edytuj
                           </Button>
                           <Button
