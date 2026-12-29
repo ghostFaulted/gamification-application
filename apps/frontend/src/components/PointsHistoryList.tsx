@@ -2,6 +2,18 @@ import type { PointTransactionHistoryItem } from '@gamification/shared';
 import { formatSignedPoints, formatTransactionDate, newestFirst } from '../points';
 import './PointsHistoryList.css';
 
+/** Manual awards show their comment; activity awards show the activity or badge name. */
+function transactionComment(transaction: PointTransactionHistoryItem): string | null {
+  if (transaction.source !== 'activity') return transaction.comment;
+  const name = transaction.badgeName
+    ? 'Odznaka: ' + transaction.badgeName
+    : transaction.activityName || null;
+  if (name && transaction.comment && transaction.comment !== name) {
+    return name + '\n' + transaction.comment;
+  }
+  return name || transaction.comment;
+}
+
 /**
  * Point transactions of one student in one group, newest first, with the same date,
  * signed amount, author and comment format as the lecturer's history dialog (SCRUM-127).
@@ -25,35 +37,44 @@ export function PointsHistoryList({
 
   return (
     <ol className="points-history__list" aria-label={label}>
-      {ordered.map((transaction) => (
-        <li key={transaction.id} className="points-history__item">
-          <span
-            className={[
-              'points-history__amount',
-              transaction.amount < 0 && 'points-history__amount--negative',
-            ]
-              .filter(Boolean)
-              .join(' ')}
-          >
-            {formatSignedPoints(transaction.amount)}
-          </span>
-          <p className="points-history__meta">
-            <time dateTime={transaction.createdAt}>
-              {formatTransactionDate(transaction.createdAt)}
-            </time>
-            {' · '}
-            {transaction.awardedByLogin
-              ? `Przyznał(a): ${transaction.awardedByLogin}`
-              : 'Konto prowadzącego usunięte'}
-          </p>
-          {transaction.comment && (
-            <>
-              <span className="points-history__comment-label">Komentarz:</span>
-              <p className="points-history__comment">{transaction.comment}</p>
-            </>
-          )}
-        </li>
-      ))}
+      {ordered.map((transaction) => {
+        const comment = transactionComment(transaction);
+        // Badges carry no points; keep an empty cell so the date stays in the right column.
+        const isBadge = transaction.source === 'activity' && Boolean(transaction.badgeName);
+        return (
+          <li key={transaction.id} className="points-history__item">
+            {isBadge ? (
+              <span aria-hidden="true" />
+            ) : (
+              <span
+                className={[
+                  'points-history__amount',
+                  transaction.amount < 0 && 'points-history__amount--negative',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              >
+                {formatSignedPoints(transaction.amount)}
+              </span>
+            )}
+            <p className="points-history__meta">
+              <time dateTime={transaction.createdAt}>
+                {formatTransactionDate(transaction.createdAt)}
+              </time>
+              {' · '}
+              {transaction.awardedByLogin
+                ? `Przyznał(a): ${transaction.awardedByLogin}`
+                : 'Konto prowadzącego usunięte'}
+            </p>
+            {comment && (
+              <>
+                <span className="points-history__comment-label">Komentarz:</span>
+                <p className="points-history__comment">{comment}</p>
+              </>
+            )}
+          </li>
+        );
+      })}
     </ol>
   );
 }

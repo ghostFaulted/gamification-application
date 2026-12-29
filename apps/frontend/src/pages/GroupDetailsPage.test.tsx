@@ -1477,3 +1477,187 @@ describe('GroupDetailsPage activity awards (SCRUM-145, SCRUM-157)', () => {
     expect(studentCalls.length).toBeGreaterThanOrEqual(3);
   });
 });
+
+describe('GroupDetailsPage manual award during a refresh (SCRUM-171)', () => {
+  const pointsUrl = STUDENTS_URL + '/' + student(1).id + '/points';
+  const awarded = () =>
+    jsonResponse(201, {
+      id: 'tx-race',
+      studentId: student(1).id,
+      amount: 2,
+      comment: null,
+      awardedBy: group.lecturerId,
+      createdAt: '2026-12-01T01:00:00.000Z',
+      pointsTotal: 2,
+    });
+
+  function deferred() {
+    let resolve!: (value: Response) => void;
+    const promise = new Promise<Response>((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  }
+
+  function awardInline() {
+    const field = screen.getByRole('textbox', { name: 'Punkty dla s500001' });
+    fireEvent.change(field, { target: { value: '2' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+  }
+
+  function awardInDialog() {
+    fireEvent.click(screen.getByRole('button', { name: 'Przyznaj punkty studentowi s500001' }));
+    fireEvent.change(screen.getByLabelText('Liczba punktów'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Przyznaj' }));
+  }
+
+  const count = (fetchMock: ReturnType<typeof mockApi>, url: string) =>
+    fetchMock.mock.calls.filter(([u, init]) => u === url && (init?.method ?? 'GET') === 'GET');
+
+  async function flush() {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  it.each([
+    { via: 'dialog', staleResult: 'students' },
+    { via: 'inline field', staleResult: 'students' },
+    { via: 'dialog', staleResult: 'error' },
+  ] as const)(
+    'aborts an in-flight refresh after an award from the $via and ignores a stale $staleResult response',
+    async ({ via, staleResult }) => {
+      const stale = deferred();
+      const fresh = deferred();
+      const routes = okGroup();
+      routes['GET ' + STUDENTS_URL] = [
+        () => jsonResponse(200, [student(1), student(2)]),
+        () => stale.promise,
+        () => fresh.promise,
+      ];
+      routes['POST ' + IMPORT_URL] = [() => jsonResponse(200, report)];
+      routes['POST ' + pointsUrl] = [awarded];
+      const fetchMock = mockApi(routes);
+      renderPage();
+      await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+
+      chooseFile(new File(['login\ns500003\n'], 'grupa.csv', { type: 'text/csv' }));
+      await waitFor(() => expect(count(fetchMock, STUDENTS_URL)).toHaveLength(2));
+      const oldStudentsSignal = count(fetchMock, STUDENTS_URL)[1][1]?.signal;
+      const oldGroupSignal = count(fetchMock, GROUP_URL)[1][1]?.signal;
+      expect(oldStudentsSignal?.aborted).toBe(false);
+
+      if (via === 'dialog') awardInDialog();
+      else awardInline();
+
+      await screen.findByRole('button', { name: historyButtonName('s500001', '2') });
+      expect(oldStudentsSignal?.aborted).toBe(true);
+      expect(oldGroupSignal?.aborted).toBe(true);
+      await waitFor(() => expect(count(fetchMock, STUDENTS_URL)).toHaveLength(3));
+
+      // The mock resolves even though the request was aborted.
+      await act(async () => {
+        stale.resolve(
+          staleResult === 'error'
+            ? jsonResponse(500, { statusCode: 500, message: 'Internal server error' })
+            : jsonResponse(200, [student(1), student(2)]),
+        );
+      });
+      await flush();
+      expect(screen.getByRole('button', { name: historyButtonName('s500001', '2') })).toBeTruthy();
+      expect(screen.queryByText('Nie udało się odświeżyć listy studentów.')).toBeNull();
+
+      await act(async () => {
+        fresh.resolve(
+          jsonResponse(200, [{ ...student(1), pointsTotal: 2 }, student(2), student(3)]),
+        );
+      });
+      expect(await screen.findByRole('heading', { name: 'Lista studentów (3)' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: historyButtonName('s500001', '2') })).toBeTruthy();
+      expect(screen.queryByRole('alert')).toBeNull();
+    },
+  );
+
+  it('keeps an in-flight refresh when awarding points fails', async () => {
+    const pending = deferred();
+    const routes = okGroup();
+    routes['GET ' + STUDENTS_URL] = [
+      () => jsonResponse(200, [student(1), student(2)]),
+      () => pending.promise,
+    ];
+    routes['POST ' + IMPORT_URL] = [() => jsonResponse(200, report)];
+    routes['POST ' + pointsUrl] = [
+      () => jsonResponse(404, { statusCode: 404, message: 'Not found' }),
+    ];
+    const fetchMock = mockApi(routes);
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+
+    chooseFile(new File(['login\ns500003\n'], 'grupa.csv', { type: 'text/csv' }));
+    await waitFor(() => expect(count(fetchMock, STUDENTS_URL)).toHaveLength(2));
+    awardInDialog();
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Nie znaleziono grupy lub studenta.',
+    );
+    expect(count(fetchMock, STUDENTS_URL)[1][1]?.signal?.aborted).toBe(false);
+    expect(count(fetchMock, STUDENTS_URL)).toHaveLength(2);
+
+    await act(async () => {
+      pending.resolve(jsonResponse(200, [student(1), student(2), student(3)]));
+    });
+    expect(
+      await screen.findByRole('heading', { name: 'Lista studentów (3)', hidden: true }),
+    ).toBeTruthy();
+  });
+
+  it('does not reload the list after a manual award when the previous refresh has finished', async () => {
+    const routes = okGroup();
+    routes['POST ' + IMPORT_URL] = [() => jsonResponse(200, report)];
+    routes['POST ' + pointsUrl] = [awarded];
+    const fetchMock = mockApi(routes);
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+
+    chooseFile(new File(['login\ns500003\n'], 'grupa.csv', { type: 'text/csv' }));
+    await waitFor(() => expect(count(fetchMock, STUDENTS_URL)).toHaveLength(2));
+    await flush();
+
+    awardInDialog();
+    await screen.findByRole('button', { name: historyButtonName('s500001', '2') });
+    await flush();
+    expect(count(fetchMock, STUDENTS_URL)).toHaveLength(2);
+  });
+
+  it('keeps the awarded total and offers a retry when the restarted refresh fails', async () => {
+    const stale = deferred();
+    const routes = okGroup();
+    routes['GET ' + STUDENTS_URL] = [
+      () => jsonResponse(200, [student(1), student(2)]),
+      () => stale.promise,
+      () => jsonResponse(500, { statusCode: 500, message: 'Internal server error' }),
+      () => jsonResponse(200, [{ ...student(1), pointsTotal: 2 }, student(2), student(3)]),
+    ];
+    routes['POST ' + IMPORT_URL] = [() => jsonResponse(200, report)];
+    routes['POST ' + pointsUrl] = [awarded];
+    const fetchMock = mockApi(routes);
+    renderPage();
+    await screen.findByRole('heading', { name: 'Lista studentów (2)' });
+
+    chooseFile(new File(['login\ns500003\n'], 'grupa.csv', { type: 'text/csv' }));
+    await waitFor(() => expect(count(fetchMock, STUDENTS_URL)).toHaveLength(2));
+    awardInline();
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Nie udało się odświeżyć listy studentów.',
+    );
+    expect(screen.getByRole('button', { name: historyButtonName('s500001', '2') })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Spróbuj ponownie' }));
+    expect(await screen.findByRole('heading', { name: 'Lista studentów (3)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: historyButtonName('s500001', '2') })).toBeTruthy();
+    await act(async () => {
+      stale.resolve(jsonResponse(200, [student(1), student(2)]));
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
