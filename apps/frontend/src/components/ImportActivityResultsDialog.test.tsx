@@ -419,3 +419,122 @@ describe('ImportActivityResultsDialog accessibility, double submit and server er
     expect(screen.getByLabelText('Kolumna wyniku')).toBeTruthy();
   });
 });
+
+describe('ImportActivityResultsDialog dropzone (SCRUM-164)', () => {
+  function dropzone(): HTMLLabelElement {
+    const zone = screen
+      .getByLabelText('Plik CSV z wynikami')
+      .closest('label.activity-import__dropzone');
+    if (!zone) throw new Error('dropzone not found');
+    return zone as HTMLLabelElement;
+  }
+
+  function drop(file: File) {
+    fireEvent.drop(dropzone(), { dataTransfer: { files: [file], types: ['Files'] } });
+  }
+
+  it('accepts a CSV file dropped on the dropzone and shows its headers', async () => {
+    renderDialog();
+    expect(dropzone().textContent).toContain('Przeciągnij plik CSV tutaj lub kliknij, aby wybrać');
+
+    fireEvent.dragOver(dropzone(), { dataTransfer: { files: [], types: ['Files'] } });
+    expect(dropzone().classList.contains('activity-import__dropzone--active')).toBe(true);
+    drop(new File(['login,wynik\ns1,5\n'], 'wyniki.csv', { type: 'text/csv' }));
+    expect(dropzone().classList.contains('activity-import__dropzone--active')).toBe(false);
+
+    await screen.findByText(/plik „wyniki.csv”/);
+    expect(dropzone().classList.contains('activity-import__dropzone--selected')).toBe(true);
+    expect(screen.getByText('Plik gotowy do importu')).toBeTruthy();
+    expect((screen.getByLabelText('Kolumna studenta') as HTMLSelectElement).value).toBe('0');
+    expect(screen.getByRole('button', { name: 'Usuń plik' })).toBeTruthy();
+  });
+
+  it('imports the file chosen by dropping, with the mapped columns', async () => {
+    const { fetchMock } = renderDialog();
+    drop(new File(['login;wynik\ns1;5\n'], 'wyniki.csv', { type: 'text/csv' }));
+    await screen.findByLabelText('Kolumna studenta');
+    fireEvent.change(screen.getByLabelText('Kolumna wyniku'), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Importuj' }));
+
+    await screen.findByRole('heading', { name: 'Raport importu wyników' });
+    const call = fetchMock.mock.calls.find(([url]) => url === IMPORT_URL)!;
+    const body = (call[1] as RequestInit).body as FormData;
+    expect((body.get('file') as File).name).toBe('wyniki.csv');
+    expect(body.get('resultColumn')).toBe('wynik');
+  });
+
+  it('rejects a dropped file that is not a CSV and marks the dropzone as invalid', async () => {
+    renderDialog();
+    drop(new File(['x'], 'wyniki.txt', { type: 'text/plain' }));
+
+    expect(await screen.findByText('Dozwolone są tylko pliki .csv.')).toBeTruthy();
+    expect(screen.getByText('Nieprawidłowy plik: wyniki.txt')).toBeTruthy();
+    expect(screen.getByText('Wybierz plik z rozszerzeniem .csv')).toBeTruthy();
+    expect(dropzone().classList.contains('activity-import__dropzone--error')).toBe(true);
+    expect(screen.queryByLabelText('Kolumna studenta')).toBeNull();
+    const input = screen.getByLabelText('Plik CSV z wynikami');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')?.split(' ')).toContain(
+      screen.getByRole('alert').id,
+    );
+  });
+
+  it('drops the previous file when a dropped replacement is invalid', async () => {
+    renderDialog();
+    await chooseFile('login,wynik\ns1,5\n', 'pierwszy.csv');
+    await screen.findByText(/plik „pierwszy.csv”/);
+
+    drop(new File(['x'], 'notatki.txt', { type: 'text/plain' }));
+
+    expect(await screen.findByText('Dozwolone są tylko pliki .csv.')).toBeTruthy();
+    expect(screen.queryByText(/plik „pierwszy.csv”/)).toBeNull();
+    expect(screen.queryByLabelText('Kolumna studenta')).toBeNull();
+  });
+
+  it('ignores a file dropped while the import is running', async () => {
+    let resolveResponse!: (response: Response) => void;
+    const { fetchMock } = renderDialog(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveResponse = resolve;
+        }),
+    );
+    await chooseFile('login,wynik\ns1,5\n', 'pierwszy.csv');
+    await screen.findByLabelText('Kolumna studenta');
+    fireEvent.change(screen.getByLabelText('Kolumna wyniku'), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Importuj' }));
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.filter(([url]) => url === IMPORT_URL)).toHaveLength(1),
+    );
+    expect(dropzone().classList.contains('activity-import__dropzone--disabled')).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Usuń plik' })).toBeNull();
+
+    fireEvent.dragOver(dropzone(), { dataTransfer: { files: [], types: ['Files'] } });
+    expect(dropzone().classList.contains('activity-import__dropzone--active')).toBe(false);
+    drop(new File(['E-mail,wynik\ns2@x,5\n'], 'drugi.csv', { type: 'text/csv' }));
+
+    resolveResponse(jsonResponse(200, report));
+    await screen.findByRole('heading', { name: 'Raport importu wyników' });
+    const call = fetchMock.mock.calls.find(([url]) => url === IMPORT_URL)!;
+    expect(((call[1] as RequestInit).body as FormData).get('file')).toHaveProperty(
+      'name',
+      'pierwszy.csv',
+    );
+  });
+
+  it('removes the selected file with "Usuń plik" and resets the column mapping', async () => {
+    const { fetchMock } = renderDialog();
+    await chooseFile('login,wynik\ns1,5\n');
+    await screen.findByLabelText('Kolumna studenta');
+    fireEvent.change(screen.getByLabelText('Kolumna wyniku'), { target: { value: '1' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Usuń plik' }));
+
+    expect(screen.queryByLabelText('Kolumna studenta')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Usuń plik' })).toBeNull();
+    expect(dropzone().textContent).toContain('Przeciągnij plik CSV tutaj lub kliknij, aby wybrać');
+    fireEvent.click(screen.getByRole('button', { name: 'Importuj' }));
+    expect(await screen.findByText('Wybierz plik CSV.')).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([url]) => url === IMPORT_URL)).toBe(false);
+  });
+});
