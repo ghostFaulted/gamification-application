@@ -722,3 +722,188 @@ describe('ActivityGradingDialog edge cases (SCRUM-146)', () => {
     expect(screen.queryByText('zenon')).toBeNull();
   });
 });
+
+describe('ActivityGradingDialog consistency (SCRUM-165)', () => {
+  const report = {
+    awardedLogins: ['anna'],
+    updatedLogins: [],
+    alreadyAwardedLogins: [],
+    notInGroupLogins: [],
+  };
+  const invalidMessage = 'Podaj liczbę punktów, np. 5 lub 2,5.';
+  const input = (login: string) =>
+    screen.getByLabelText('Punkty studenta ' + login) as HTMLInputElement;
+  const row = (login: string) =>
+    screen.getByRole('checkbox', { name: login }).closest('li') as HTMLElement;
+
+  function revoke(login: string) {
+    fireEvent.click(screen.getByRole('button', { name: 'Cofnij nagrodę studenta ' + login }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Potwierdź cofnięcie nagrody studenta ' + login }),
+    );
+  }
+
+  it.each([
+    { kind: 'a valid', draft: '4', invalid: false },
+    { kind: 'an invalid', draft: '-1', invalid: true },
+  ])(
+    'clears $kind draft and its error only for the student whose award is revoked',
+    async ({ draft, invalid }) => {
+      let annaCurrent: ActivityAwardDto[] = [];
+      const bartek = award(2, 'bartek', 8);
+      const anna = award(1, 'anna', 7);
+      let gets = 0;
+      const { fetchMock } = await renderDialog(
+        routes(
+          [
+            () => {
+              gets += 1;
+              return jsonResponse(200, gets === 1 ? [anna, bartek] : [...annaCurrent, bartek]);
+            },
+          ],
+          {
+            ['DELETE ' + AWARDS_URL + '/s1']: [() => new Response(null, { status: 204 })],
+            ['POST ' + AWARDS_URL]: [
+              () => {
+                annaCurrent = [award(1, 'anna', null)];
+                return jsonResponse(200, report);
+              },
+            ],
+          },
+        ),
+      );
+      await loaded();
+
+      fireEvent.change(input('anna'), { target: { value: draft } });
+      if (invalid) {
+        fireEvent.click(screen.getByRole('button', { name: 'Zapisz ocenę studenta anna' }));
+      }
+      fireEvent.change(input('bartek'), { target: { value: 'abc' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Zapisz ocenę studenta bartek' }));
+      expect(within(row('anna')).queryAllByRole('alert')).toHaveLength(invalid ? 1 : 0);
+
+      revoke('anna');
+      expect(await screen.findByText('Cofnięto nagrodę studenta anna.')).toBeTruthy();
+      await waitFor(() => expect(within(row('anna')).getByText('Brak nagrody')).toBeTruthy());
+      expect(within(row('anna')).queryByRole('alert')).toBeNull();
+
+      // The other student's draft and error remain.
+      expect(input('bartek').value).toBe('abc');
+      expect(input('bartek').getAttribute('aria-invalid')).toBe('true');
+      expect(within(row('bartek')).getByRole('alert').textContent).toBe(invalidMessage);
+
+      // Awarding anna again shows the new award, without the old draft or error.
+      await waitFor(() =>
+        expect(
+          (screen.getByRole('checkbox', { name: 'anna' }) as HTMLInputElement).matches(':disabled'),
+        ).toBe(false),
+      );
+      check('anna');
+      submit();
+      expect(await screen.findByText('Nagroda: 10 pkt')).toBeTruthy();
+      expect(input('anna').value).toBe('10');
+      expect(input('anna').getAttribute('aria-invalid')).toBe('false');
+      expect(within(row('anna')).queryByRole('alert')).toBeNull();
+      expect(input('bartek').value).toBe('abc');
+      expect(calls(fetchMock, 'POST', AWARDS_URL)).toHaveLength(1);
+    },
+  );
+
+  it('keeps the draft and validation error when revoking fails and returns focus to the row', async () => {
+    await renderDialog(
+      routes([() => jsonResponse(200, [award(1, 'anna', 7)])], {
+        ['DELETE ' + AWARDS_URL + '/s1']: [
+          () => jsonResponse(500, { statusCode: 500, message: 'Internal server error' }),
+        ],
+      }),
+    );
+    await loaded();
+    fireEvent.change(input('anna'), { target: { value: '-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Zapisz ocenę studenta anna' }));
+
+    revoke('anna');
+    await waitFor(() => expect(screen.queryByText('Cofnąć nagrodę studenta anna?')).toBeNull());
+    await waitFor(() => expect(input('anna').matches(':disabled')).toBe(false));
+
+    expect(input('anna').value).toBe('-1');
+    expect(input('anna').getAttribute('aria-invalid')).toBe('true');
+    expect(within(row('anna')).getByRole('alert').textContent).toBe(invalidMessage);
+    expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: 'anna' }));
+  });
+
+  it('keeps the reload error visible without misleading rows when retrying fails, and loads on another retry', async () => {
+    const failure = () => jsonResponse(500, { statusCode: 500, message: 'Internal server error' });
+    const { fetchMock } = await renderDialog(
+      routes([() => jsonResponse(200, []), () => jsonResponse(200, [])], {
+        ['GET ' + STUDENTS_URL]: [
+          () => jsonResponse(200, students),
+          failure,
+          failure,
+          () => jsonResponse(200, students),
+        ],
+        ['POST ' + AWARDS_URL]: [() => jsonResponse(200, report)],
+        ['GET ' + AWARDS_URL]: [
+          () => jsonResponse(200, []),
+          () => jsonResponse(200, []),
+          () => jsonResponse(200, []),
+          () => jsonResponse(200, [award(1, 'anna', null)]),
+        ],
+      }),
+    );
+    await loaded();
+    check('anna');
+    submit();
+
+    expect(await screen.findByText(/Nie udało się odświeżyć listy po ocenieniu/)).toBeTruthy();
+    expect(screen.getByText('Przyznano nagrodę: 1.')).toBeTruthy();
+    expect(screen.queryByText('Brak nagrody')).toBeNull();
+    expect(
+      (within(dialog()).getByRole('button', { name: 'Przyznaj' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Spróbuj ponownie' }));
+    await waitFor(() => expect(calls(fetchMock, 'GET', STUDENTS_URL)).toHaveLength(3));
+    expect(
+      await screen.findByText('Nie udało się pobrać nagród aktywności. Spróbuj ponownie.'),
+    ).toBeTruthy();
+    expect(screen.getByText('Przyznano nagrodę: 1.')).toBeTruthy();
+    expect(screen.queryByText('Brak nagrody')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Spróbuj ponownie' }));
+    expect(await screen.findByText('Nagroda: 10 pkt')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Spróbuj ponownie' })).toBeNull();
+    expect(calls(fetchMock, 'POST', AWARDS_URL)).toHaveLength(1);
+  });
+
+  it('moves focus to the visible student row after revoking a badge', async () => {
+    await renderDialog(
+      routes(
+        [
+          () => jsonResponse(200, [{ ...award(1, 'anna', null), effectivePoints: null }]),
+          () => jsonResponse(200, []),
+        ],
+        { ['DELETE ' + AWARDS_URL + '/s1']: [() => new Response(null, { status: 204 })] },
+      ),
+      badge,
+    );
+    await loaded();
+    revoke('anna');
+    expect(await screen.findByText('Cofnięto nagrodę studenta anna.')).toBeTruthy();
+    await waitFor(() => {
+      const checkbox = screen.getByRole('checkbox', { name: 'anna' });
+      expect(document.activeElement).toBe(checkbox);
+      expect(checkbox.matches(':disabled')).toBe(false);
+    });
+  });
+
+  it('links the points field to the hint about the current base value', async () => {
+    await renderDialog(routes([() => jsonResponse(200, [])]), { ...activity, points: 12.5 });
+    await loaded();
+    const field = screen.getByLabelText('Ocena (punkty)');
+    const describedBy = field.getAttribute('aria-describedby');
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy as string)?.textContent).toBe(
+      'Domyślnie wartość bazowa aktywności (12,5 pkt). Jeśli wpiszesz tę wartość, ocena będzie się zmieniać wraz z wartością bazową.',
+    );
+  });
+});

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { GroupStudentPointsDto } from '@gamification/shared';
+import type { GroupStudentPointsDto, PointTransactionHistoryItem } from '@gamification/shared';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { jsonResponse, mockApi } from '../test/api';
@@ -250,5 +250,112 @@ describe('StudentPointsHistoryDialog', () => {
       expect(items.map(amountOf)).toEqual(['-1,5', '+0,5', '+5']);
       expect(fetchMock).not.toHaveBeenCalled();
     });
+  });
+
+  describe('activity awards and badges (SCRUM-172)', () => {
+    const base = {
+      comment: null,
+      awardedBy: 'lecturer-id',
+      awardedByLogin: 'lecturer1',
+    };
+    const transactions: PointTransactionHistoryItem[] = [
+      {
+        ...base,
+        id: 'manual',
+        source: 'manual',
+        amount: 3,
+        comment: 'Aktywny udział',
+        activityId: null,
+        activityName: null,
+        badgeName: null,
+        createdAt: '2026-12-04T12:00:00.000Z',
+      },
+      {
+        ...base,
+        id: 'activity',
+        source: 'activity',
+        amount: 7.5,
+        activityId: 'a1',
+        activityName: 'Kolokwium',
+        badgeName: null,
+        createdAt: '2026-12-03T12:00:00.000Z',
+      },
+      {
+        ...base,
+        id: 'badge',
+        source: 'activity',
+        amount: 0,
+        activityId: 'a2',
+        activityName: 'Pierwsze zajęcia',
+        badgeName: 'Pionier',
+        createdAt: '2026-12-02T12:00:00.000Z',
+      },
+      {
+        ...base,
+        id: 'zero',
+        source: 'activity',
+        amount: 0,
+        activityId: 'a3',
+        activityName: 'Wejściówka',
+        badgeName: null,
+        createdAt: '2026-12-01T12:00:00.000Z',
+      },
+    ];
+
+    function show(viewer: 'lecturer' | 'student', rows: PointTransactionHistoryItem[]) {
+      if (viewer === 'lecturer') {
+        renderDialog(readyView({ ...entry, pointsTotal: 10.5, transactions: rows }));
+      } else {
+        render(
+          <MyPointsHistoryDialog
+            group={{ groupName: 'Grupa 1', pointsTotal: 10.5, transactions: rows }}
+            onClose={vi.fn()}
+          />,
+        );
+      }
+      return within(screen.getByRole('list')).getAllByRole('listitem');
+    }
+
+    it.each(['lecturer', 'student'] as const)(
+      'shows activity names and badges without a zero amount to the %s',
+      (viewer) => {
+        const items = show(viewer, transactions);
+        expect(items).toHaveLength(4);
+
+        expect(within(items[0]).getByText('Aktywny udział')).toBeTruthy();
+        expect(amountOf(items[0])).toBe('+3');
+
+        expect(items[1].textContent).toMatch(
+          /^\+7,503\.12\.2026.*Przyznał\(a\): lecturer1Komentarz:Kolokwium$/,
+        );
+
+        expect(items[2].textContent).toMatch(
+          /^02\.12\.2026.*Przyznał\(a\): lecturer1Komentarz:Odznaka: Pionier$/,
+        );
+        expect(items[2].querySelector('.points-history__amount')).toBeNull();
+
+        // A points activity worth zero is not a badge and keeps its amount.
+        expect(within(items[3]).getByText('0')).toBeTruthy();
+        expect(within(items[3]).getByText('Wejściówka')).toBeTruthy();
+      },
+    );
+
+    it.each(['lecturer', 'student'] as const)(
+      'falls back to the activity name when a badge name is missing for the %s',
+      (viewer) => {
+        const items = show(viewer, [
+          { ...transactions[2], badgeName: null },
+          {
+            ...transactions[1],
+            id: 'unnamed',
+            activityName: null,
+            createdAt: '2026-11-30T12:00:00.000Z',
+          },
+        ]);
+        expect(within(items[0]).getByText('Pierwsze zajęcia')).toBeTruthy();
+        expect(within(items[1]).queryByText('Komentarz:')).toBeNull();
+        expect(amountOf(items[1])).toBe('+7,5');
+      },
+    );
   });
 });

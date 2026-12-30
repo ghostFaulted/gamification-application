@@ -228,7 +228,7 @@
   box-shadow: var(--focus-ring);
 }
 
+/* The following separator already provides the space below the error. */
 .award-points-dialog .ui-dialog__error {
-  margin-top: var(--space-4);
   margin-bottom: 0;
 }

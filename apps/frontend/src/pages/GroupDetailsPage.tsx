@@ -142,7 +142,10 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
       if (controller.signal.aborted) return;
       setRefreshError(true);
     } finally {
-      if (!controller.signal.aborted) setIsRefreshing(false);
+      if (!controller.signal.aborted) {
+        setIsRefreshing(false);
+        if (refreshAbort.current === controller) refreshAbort.current = null;
+      }
     }
   }
 
@@ -178,6 +181,14 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
   }
 
   function applyAwardResult(result: AwardPointsResponse) {
+    // A refresh started before this award may return the previous pointsTotal.
+    const pendingRefresh = refreshAbort.current;
+    const refreshInFlight = pendingRefresh !== null && !pendingRefresh.signal.aborted;
+    if (refreshInFlight) {
+      pendingRefresh.abort();
+      refreshAbort.current = null;
+      setIsRefreshing(false);
+    }
     setState((current) => {
       if (current.status !== 'ready') return current;
       return {
@@ -189,6 +200,9 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
         ),
       };
     });
+    // The cancelled refresh may also carry imported students or activity awards.
+    // Fetch again after the award so those changes are not lost.
+    if (refreshInFlight) void refreshStudents();
   }
 
   async function openHistory(student: GroupStudentDto) {
