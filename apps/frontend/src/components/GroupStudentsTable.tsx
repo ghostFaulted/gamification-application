@@ -140,6 +140,8 @@ export function GroupStudentsTable({
         <tbody>
           {students.map((student, index) => {
             const nextStudent = students[(index + 1) % students.length] ?? student;
+            // Busy is aria-disabled, not disabled: a disabled button loses focus, and closing the
+            // history could not bring it back.
             const historyBusy = historyLoadingId === student.id;
             return (
               <tr
@@ -156,8 +158,10 @@ export function GroupStudentsTable({
                     className="students-table__history"
                     aria-label={`Historia punktów studenta ${student.login}: ${formatPoints(studentPointsTotal(student))} pkt`}
                     aria-busy={historyBusy || undefined}
-                    disabled={historyBusy}
-                    onClick={() => onShowHistory(student)}
+                    aria-disabled={historyBusy || undefined}
+                    onClick={() => {
+                      if (!historyBusy) onShowHistory(student);
+                    }}
                   >
                     {formatPoints(studentPointsTotal(student))}
                     {historyBusy ? (

@@ -7,13 +7,12 @@ import type {
 import {
   activitiesLoadErrorMessage,
   activitySaveError,
-  activityTypeLocked,
   fetchGroupActivities,
   saveActivityAsTemplate,
 } from '../api/activities';
 import { activityRewardLabel } from '../activities/activityForm';
 import { Alert, Button } from './ui';
-import { PlusIcon, SpinnerIcon } from './ui/icons';
+import { BookmarkIcon, EditIcon, PlusIcon, SpinnerIcon, TrashIcon } from './ui/icons';
 import { ActivityForm } from './ActivityForm';
 import { ActivityGradingDialog } from './ActivityGradingDialog';
 import { DeleteActivityDialog } from './DeleteActivityDialog';
@@ -317,14 +316,6 @@ export function GroupActivitiesPanel({
                     }
                   >
                     {activityRewardLabel(activity)}
-                    {activityTypeLocked(activity) && (
-                      <span
-                        className="activities__locked"
-                        title="Typu nagrody nie można zmienić, bo aktywność ma przyznane nagrody."
-                      >
-                        typ zablokowany
-                      </span>
-                    )}
                   </td>
                   <td role="cell" className="activities__count">
                     {activity.awardCount}
@@ -340,33 +331,39 @@ export function GroupActivitiesPanel({
                       </Button>
                       <Button
                         variant="secondary"
-                        aria-label={'Edytuj aktywność ' + activity.name}
-                        onClick={() => openDialog(() => setForm({ mode: 'edit', activity }))}
-                      >
-                        Edytuj
-                      </Button>
-                      <Button
-                        variant="secondary"
                         aria-label={'Importuj wyniki aktywności ' + activity.name + ' z CSV'}
                         onClick={() => openDialog(() => setImportTarget(activity))}
                       >
-                        Importuj wyniki
+                        Importuj
                       </Button>
                       <Button
-                        variant="secondary"
+                        variant="ghost"
+                        className="activities__icon-button activities__icon-button--first"
+                        title="Edytuj"
+                        aria-label={'Edytuj aktywność ' + activity.name}
+                        onClick={() => openDialog(() => setForm({ mode: 'edit', activity }))}
+                      >
+                        <EditIcon />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        className="activities__icon-button"
+                        title="Zapisz jako szablon"
                         aria-label={'Zapisz aktywność ' + activity.name + ' jako szablon'}
                         loading={savingTemplateId === activity.id}
                         disabled={savingTemplateId !== null}
                         onClick={() => void saveAsTemplate(activity)}
                       >
-                        Zapisz jako szablon
+                        {savingTemplateId !== activity.id && <BookmarkIcon />}
                       </Button>
                       <Button
                         variant="danger-secondary"
+                        className="activities__icon-button"
+                        title="Usuń"
                         aria-label={'Usuń aktywność ' + activity.name}
                         onClick={() => openDialog(() => setDeleteTarget(activity))}
                       >
-                        Usuń
+                        <TrashIcon />
                       </Button>
                     </div>
                   </td>

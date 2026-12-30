@@ -52,13 +52,16 @@
 }
 
 .group-view .group-view__tile {
-  width: 56px;
+  min-width: 56px;
+  max-width: 6rem;
   height: 56px;
+  padding: 0 6px;
   margin-top: 14px;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
   font-size: 16px;
   font-weight: var(--font-weight-bold);
+  line-height: 54px;
 }
 
 .group-view__chips {

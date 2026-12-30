@@ -6,10 +6,11 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2) var(--space-3);
-  padding-right: var(--space-5);
+  padding: var(--space-3) var(--space-5);
 }
 
 .activities__header .group-view__panel-title {
+  padding: 0;
   overflow-wrap: anywhere;
 }
 
@@ -73,8 +74,9 @@
   padding: 0;
 }
 
-.activities__name {
-  grid-column: 1 / -1;
+.activities__table td.activities__name {
+  grid-column: 1;
+  grid-row: 1;
 }
 
 .activities__name-text {
@@ -91,10 +93,7 @@
 }
 
 .activities__table td.activities__reward {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
+  grid-column: 1 / -1;
   justify-self: start;
   padding: 2px 10px;
   border: 1px solid var(--color-brand-border);
@@ -112,15 +111,13 @@
   color: var(--color-badge);
 }
 
-.activities__locked {
-  font-size: 11px;
-  font-weight: var(--font-weight-regular);
-  color: var(--color-text-muted);
-}
-
 .activities__table td.activities__count {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: start;
   justify-self: end;
   font: var(--font-caption);
+  line-height: 20px;
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -150,4 +147,21 @@
 .activities__row-actions .ui-button--danger-secondary {
   border-color: transparent;
   background: transparent;
+}
+
+/* Less frequent actions: icons on the right, so "Oceń" and "Importuj" stand out. */
+.activities__row-actions .activities__icon-button {
+  width: 30px;
+  padding: 0;
+}
+
+.activities__row-actions .activities__icon-button--first {
+  margin-left: auto;
+}
+
+/* Keeps all five actions in one row on the narrowest phones. */
+@media (max-width: 480px) {
+  .activities__row-actions {
+    gap: var(--space-1);
+  }
 }

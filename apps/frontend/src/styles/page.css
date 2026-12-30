@@ -53,27 +53,37 @@
   opacity: 0.8;
 }
 
-/* Square with the course code (PO, BD, ...). */
+/*
+ * Tile with the course code (PO, BD, ...). It widens a little for longer codes and cuts very long
+ * ones; the full code is always shown next to it.
+ */
 .course-tile {
-  display: flex;
+  display: block;
   flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
+  min-width: 40px;
+  max-width: 4rem;
   height: 40px;
+  padding: 0 3px;
   box-sizing: border-box;
+  overflow: hidden;
   border: 1px solid var(--color-tile-border);
   border-radius: var(--radius-md);
   background: linear-gradient(135deg, var(--color-surface), var(--color-brand-soft));
   box-shadow: var(--shadow-tile);
   font: var(--font-label-s);
+  line-height: 38px;
   color: var(--color-brand);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
+/* One width for every table row, so the names next to the tiles line up. */
 .course-tile--sm {
-  width: 32px;
+  width: 48px;
   height: 32px;
   font-size: 12px;
+  line-height: 30px;
 }
 
 /* Text only for assistive technology (the visual twin is aria-hidden). */

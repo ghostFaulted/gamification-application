@@ -631,7 +631,11 @@ describe('GroupDetailsPage points history', () => {
 
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(button.getAttribute('aria-busy')).toBe('true'));
-    expect(button).toHaveProperty('disabled', true);
+    // Not natively disabled, so it keeps focus and gets it back when the history closes.
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button).toHaveProperty('disabled', false);
+    fireEvent.click(button);
+    expect(fetchMock.mock.calls.filter((call) => String(call[0]) === POINTS_URL)).toHaveLength(1);
     expect(button.querySelector('.students-table__history-spinner')).toBeTruthy();
     expect(other.getAttribute('aria-busy')).toBeNull();
     expect(other).toHaveProperty('disabled', false);

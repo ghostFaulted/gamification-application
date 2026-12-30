@@ -38,7 +38,10 @@
 .students-table__login {
   font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
-  word-break: break-all;
+  /* On phones a login like s500001 stays on one line; a longer one breaks, so it does not push
+     "+ Przyznaj" off screen. */
+  max-width: 5rem;
+  overflow-wrap: break-word;
 }
 
 .students-table__points {
@@ -70,7 +73,8 @@
   padding: 0 10px;
   border: 0;
   border-left: 1px solid var(--color-divider);
-  border-radius: 0;
+  /* Follows the inside of the box's border, so its right corners stay visible. */
+  border-radius: 0 calc(var(--radius-sm) - 1px) calc(var(--radius-sm) - 1px) 0;
   background: var(--color-bg-subtle);
 }
 
@@ -314,6 +318,17 @@
   height: 16px;
   color: var(--color-brand);
   animation: students-table-spin 0.7s linear infinite;
+}
+
+/* Less space between columns, so the wider login does not push "+ Przyznaj" further off screen. */
+@media (max-width: 480px) {
+  .students-table :is(th, td):not(:first-child) {
+    padding-left: var(--space-2);
+  }
+
+  .students-table :is(th, td):not(:last-child) {
+    padding-right: var(--space-2);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
