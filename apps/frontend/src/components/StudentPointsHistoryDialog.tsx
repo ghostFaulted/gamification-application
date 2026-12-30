@@ -41,7 +41,7 @@ interface PointsHistoryDialogProps {
 
 /**
  * Read-only history of point transactions of one student in one group, opened by the lecturer
- * from the group details (SCRUM-127) or by the student from their group catalog (SCRUM-126).
+ * from the group details (SCRUM-127) or by the student from their group page (SCRUM-126).
  */
 function PointsHistoryDialog({
   subject,

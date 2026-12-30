@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { GroupCatalogItemDto, StudentGroupPointsDto } from '@gamification/shared';
+import { Link } from 'react-router';
 import { userFacingApiError } from '../api/client';
 import { fetchGroupCatalog, fetchStudentPoints, studentPointsErrorMessage } from '../api/groups';
 import { StudentProfileDialog } from '../components/StudentProfileDialog';
-import { MyPointsHistoryDialog } from '../components/StudentPointsHistoryDialog';
 import { Alert, Button } from '../components/ui';
-import { SpinnerIcon, UsersIcon } from '../components/ui/icons';
+import { ArrowRightIcon, SpinnerIcon, UsersIcon } from '../components/ui/icons';
 import { formatPoints } from '../points';
+import { studentGroupPath } from '../routes/roles';
 import { courseHeading, groupCatalogByCourse } from './studentGroups';
 import './StudentGroupsPage.css';
 
@@ -29,8 +30,8 @@ function pointsByGroupId(
 
 /**
  * Student catalog of all groups, grouped by course (SCRUM-105). Read-only — no joining.
- * Groups the student belongs to also show their points total and a "Historia" button
- * that opens their points history in that group (SCRUM-126).
+ * Groups the student belongs to also show their points total (SCRUM-126), and the whole row opens
+ * the group's page with progress, ranks, leaderboard and points history (SCRUM-188).
  */
 export function StudentGroupsPage() {
   const [state, setState] = useState<LoadState>({ status: 'loading' });
@@ -40,7 +41,6 @@ export function StudentGroupsPage() {
   const profileButton = useRef<HTMLButtonElement>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
-  const [historyGroupId, setHistoryGroupId] = useState<string | null>(null);
 
   useEffect(() => {
     if (profileSaved) profileButton.current?.focus();
@@ -81,10 +81,7 @@ export function StudentGroupsPage() {
     setPointsAttempt((n) => n + 1);
   }
 
-  const historyGroup =
-    historyGroupId && points.status === 'ready'
-      ? (points.byGroupId.get(historyGroupId) ?? null)
-      : null;
+  const isMine = (groupId: string) => points.status === 'ready' && points.byGroupId.has(groupId);
 
   const sections = state.status === 'ready' ? groupCatalogByCourse(state.groups) : [];
   const statusMessage = catalogStatusMessage(state);
@@ -181,27 +178,28 @@ export function StudentGroupsPage() {
                 {section.groups.map((group) => (
                   <li key={group.id} className="student-groups__row">
                     <div className="student-groups__info">
-                      <p className="student-groups__name">{group.name}</p>
+                      <p className="student-groups__name">
+                        {isMine(group.id) ? (
+                          <Link to={studentGroupPath(group.id)} className="student-groups__link">
+                            {group.name}
+                          </Link>
+                        ) : (
+                          group.name
+                        )}
+                      </p>
                       <p className="student-groups__meta">
                         {[group.semester, `Prowadzący: ${group.lecturerLogin}`]
                           .filter(Boolean)
                           .join(' · ')}
                       </p>
                     </div>
-                    <GroupPoints
-                      points={points}
-                      groupId={group.id}
-                      onShowHistory={() => setHistoryGroupId(group.id)}
-                    />
+                    <GroupPoints points={points} groupId={group.id} />
                   </li>
                 ))}
               </ul>
             </section>
           ))}
         </div>
-      )}
-      {historyGroup && (
-        <MyPointsHistoryDialog group={historyGroup} onClose={() => setHistoryGroupId(null)} />
       )}
     </main>
   );
@@ -227,19 +225,9 @@ function groupCountLabel(count: number): string {
 
 /**
  * Points of the signed-in student on a catalog card: a placeholder while loading, nothing for
- * groups the student does not belong to (or when the points failed to load), otherwise the
- * total. The "Historia" button appears only when the group has at least one history entry
- * (by entry count, not by the total: +5 and -5 still has history).
+ * groups the student does not belong to (or when the points failed to load), otherwise the total.
  */
-function GroupPoints({
-  points,
-  groupId,
-  onShowHistory,
-}: {
-  points: PointsState;
-  groupId: string;
-  onShowHistory: () => void;
-}) {
+function GroupPoints({ points, groupId }: { points: PointsState; groupId: string }) {
   if (points.status === 'loading') {
     return <span className="student-groups__points-placeholder" aria-hidden="true" />;
   }
@@ -252,16 +240,7 @@ function GroupPoints({
       <span className="student-groups__points-total">
         Suma: {formatPoints(mine.pointsTotal)} pkt
       </span>
-      {mine.transactions.length > 0 && (
-        <Button
-          variant="secondary"
-          className="student-groups__history"
-          aria-label={`Historia punktów w grupie ${mine.groupName}`}
-          onClick={onShowHistory}
-        >
-          Historia
-        </Button>
-      )}
+      <ArrowRightIcon className="student-groups__arrow" />
     </div>
   );
 }

@@ -7,6 +7,7 @@ import {
   groupImportPath,
   groupPath,
   homePath,
+  studentGroupPath,
 } from './roles';
 
 describe('group paths', () => {
@@ -24,6 +25,7 @@ describe('group paths', () => {
     expect(groupPath('a/b')).toBe('/lecturer/groups/a%2Fb');
     expect(groupEditPath('a/b')).toBe('/lecturer/groups/a%2Fb/edit');
     expect(groupImportPath('a/b')).toBe('/lecturer/groups/a%2Fb/import');
+    expect(studentGroupPath('a/b')).toBe('/student/groups/a%2Fb');
   });
 });
 

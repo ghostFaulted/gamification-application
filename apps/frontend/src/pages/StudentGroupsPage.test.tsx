@@ -245,76 +245,27 @@ describe('StudentGroupsPage', () => {
       expect(document.querySelectorAll('.student-groups__points-placeholder')).toHaveLength(0);
     });
 
-    it('shows the total and a "Historia" button only on groups the student belongs to', async () => {
+    it('shows the total and links the row only for groups the student belongs to', async () => {
       stubStudentPage([() => jsonResponse(200, [myPo1, myBd])]);
       renderPage();
 
       await screen.findByText('Suma: 4 pkt');
-      const po1Card = within(groupCard(po1.name));
-      expect(po1Card.getByText('Suma: 4 pkt')).toBeTruthy();
-      expect(
-        po1Card.getByRole('button', { name: `Historia punktów w grupie ${po1.name}` }).textContent,
-      ).toBe('Historia');
-
-      // Enrolled, but no history entries yet: the total only, no "Historia" button.
-      const bdCard = within(groupCard(bd.name));
-      expect(bdCard.getByText('Suma: 0 pkt')).toBeTruthy();
-      expect(bdCard.queryByRole('button')).toBeNull();
+      for (const [group, total] of [
+        [po1, 'Suma: 4 pkt'],
+        [bd, 'Suma: 0 pkt'],
+      ] as const) {
+        const card = within(groupCard(group.name));
+        expect(card.getByText(total)).toBeTruthy();
+        // One link per row, to the group's page with ranks, leaderboard and history (SCRUM-188).
+        expect(card.getByRole('link', { name: group.name }).getAttribute('href')).toBe(
+          `/student/groups/${group.id}`,
+        );
+        expect(card.queryByRole('button')).toBeNull();
+      }
 
       const po2Card = within(groupCard(po2.name));
-      expect(po2Card.queryByText(/^Suma:/)).toBeNull();
-      expect(po2Card.queryByRole('button')).toBeNull();
+      expect(po2Card.queryByRole('link')).toBeNull();
       expect(po2Card.queryByText(/pkt/)).toBeNull();
-    });
-
-    it('opens the history dialog of the chosen group, newest first', async () => {
-      stubStudentPage([() => jsonResponse(200, [myPo1, myBd])]);
-      renderPage();
-
-      fireEvent.click(
-        await screen.findByRole('button', { name: `Historia punktów w grupie ${po1.name}` }),
-      );
-
-      const dialog = within(screen.getByRole('dialog', { name: 'Historia punktów' }));
-      expect(dialog.getByText(`${po1.name} · Suma: 4 pkt`)).toBeTruthy();
-      const items = within(
-        dialog.getByRole('list', { name: `Historia punktów w grupie ${po1.name}` }),
-      ).getAllByRole('listitem');
-      expect(
-        items.map((item) => item.querySelector('.points-history__amount')?.textContent),
-      ).toEqual(['-1', '+5']);
-      expect(within(items[1]).getByText('Komentarz:')).toBeTruthy();
-      expect(within(items[1]).getByText('Aktywność na zajęciach')).toBeTruthy();
-      expect(within(items[0]).queryByText('Komentarz:')).toBeNull();
-      expect(items[0].textContent).toContain('Przyznał(a): lecturer1');
-
-      fireEvent.click(dialog.getByRole('button', { name: 'Zamknij' }));
-      expect(screen.queryByRole('dialog')).toBeNull();
-    });
-
-    it('shows "Historia" when the entries of a group net to 0', async () => {
-      const netZero: StudentGroupPointsDto = {
-        ...myBd,
-        pointsTotal: 0,
-        transactions: [
-          { ...myPo1.transactions[0], id: 'tx-plus', amount: 5 },
-          { ...myPo1.transactions[1], id: 'tx-minus', amount: -5 },
-        ],
-      };
-      stubStudentPage([() => jsonResponse(200, [netZero])]);
-      renderPage();
-
-      await screen.findByText('Suma: 0 pkt');
-      const bdCard = within(groupCard(bd.name));
-      expect(bdCard.getByText('Suma: 0 pkt')).toBeTruthy();
-      fireEvent.click(bdCard.getByRole('button', { name: `Historia punktów w grupie ${bd.name}` }));
-
-      const dialog = within(screen.getByRole('dialog', { name: 'Historia punktów' }));
-      expect(dialog.getByText(`${bd.name} · Suma: 0 pkt`)).toBeTruthy();
-      const items = within(dialog.getByRole('list')).getAllByRole('listitem');
-      expect(
-        items.map((item) => item.querySelector('.points-history__amount')?.textContent),
-      ).toEqual(['-5', '+5']);
     });
 
     it('keeps the catalog when the points fail and retries only the points', async () => {
@@ -330,7 +281,7 @@ describe('StudentGroupsPage', () => {
       expect(screen.getByText(po2.name)).toBeTruthy();
       expect(screen.getByText(bd.name)).toBeTruthy();
       expect(screen.queryByText(/^Suma:/)).toBeNull();
-      expect(screen.queryByRole('button', { name: /Historia/ })).toBeNull();
+      expect(screen.queryByRole('link')).toBeNull();
       expect(document.querySelectorAll('.student-groups__points-placeholder')).toHaveLength(0);
 
       fireEvent.click(screen.getByRole('button', { name: 'Spróbuj ponownie' }));
