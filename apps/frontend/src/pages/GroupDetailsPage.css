@@ -108,6 +108,13 @@
   gap: var(--space-6);
 }
 
+.group-view__side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
 @media (max-width: 1100px) {
   .group-view__columns {
     grid-template-columns: minmax(0, 1fr);

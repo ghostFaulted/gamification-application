@@ -15,6 +15,7 @@ import { DeleteStudentDialog } from '../components/DeleteStudentDialog';
 import { ImportError, validateCsvFile } from '../api/users';
 import { GroupStudentsTable } from '../components/GroupStudentsTable';
 import { GroupActivitiesPanel } from '../components/GroupActivitiesPanel';
+import { GroupRanksPanel } from '../components/GroupRanksPanel';
 import {
   StudentPointsHistoryDialog,
   type StudentPointsHistoryView,
@@ -432,11 +433,14 @@ export function GroupDetailsPage({ groupId }: { groupId: string }) {
               titleRef={studentsTitle}
             />
 
-            <GroupActivitiesPanel
-              groupId={state.group.id}
-              onDialogOpen={cancelHistory}
-              onAwardsChanged={() => void refreshStudents()}
-            />
+            <div className="group-view__side">
+              <GroupActivitiesPanel
+                groupId={state.group.id}
+                onDialogOpen={cancelHistory}
+                onAwardsChanged={() => void refreshStudents()}
+              />
+              <GroupRanksPanel groupId={state.group.id} onDialogOpen={cancelHistory} />
+            </div>
           </div>
 
           {removeTarget && (
