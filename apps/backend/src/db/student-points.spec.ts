@@ -219,6 +219,38 @@ describe('student points repository queries', () => {
     ]);
   });
 
+  it('keeps the database order of student history entries from the same millisecond', async () => {
+    // PostgreSQL ordered these by microseconds; a JS re-sort by (ms, id) would swap them.
+    const row = (id: string, source: string) => [
+      id,
+      GROUP_ID,
+      STUDENT_ID,
+      source,
+      '1.00',
+      null,
+      null,
+      null,
+      '2026-11-20T10:00:00.000Z',
+      null,
+      null,
+      null,
+    ];
+    const { database, queries } = createRecordingDb([
+      [
+        row('ffffffff-ffff-4fff-8fff-ffffffffffff', 'activity'),
+        row('00000000-0000-4000-8000-000000000001', 'manual'),
+      ],
+    ]);
+
+    const history = await findStudentPointTransactions(STUDENT_ID, database);
+
+    expect(history.map((entry) => entry.id)).toEqual([
+      'ffffffff-ffff-4fff-8fff-ffffffffffff',
+      '00000000-0000-4000-8000-000000000001',
+    ]);
+    expect(queries[0].text).toMatch(/\) order by "created_at" asc, "id" asc\s*$/);
+  });
+
   it('reads group history with one UNION ALL query filtered by group in both branches', async () => {
     const { database, queries } = createRecordingDb([
       [

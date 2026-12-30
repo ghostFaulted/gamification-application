@@ -1009,6 +1009,7 @@ const OWNED_GROUP_ROUTES = [
   'POST /api/groups/:id/activities/from-template',
   'PATCH /api/groups/:id/activities/:activityId',
   'DELETE /api/groups/:id/activities/:activityId',
+  'GET /api/groups/:id/activities/:activityId/awards',
   'POST /api/groups/:id/activities/:activityId/awards',
   'POST /api/groups/:id/activities/:activityId/import',
   'PATCH /api/groups/:id/activities/:activityId/awards/:studentId',
