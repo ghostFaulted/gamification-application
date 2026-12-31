@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ChangeEvent } from 'react';
+import { useId, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import type {
   ActivityImportReport,
   ActivityStudentIdentifier,
@@ -19,7 +19,7 @@ import {
 } from '../activities/csvHeaders';
 import { Alert, Dialog } from './ui';
 import './ImportActivityResultsDialog.css';
-import { UploadIcon } from './ui/icons';
+import { CloseIcon, FileCheckIcon, FileErrorIcon, FileIcon, UploadIcon } from './ui/icons';
 
 export interface ImportActivityResultsDialogProps {
   groupId: string;
@@ -41,6 +41,12 @@ const MAX_COLUMN_NAME_LENGTH = 200;
 /** The backend mapping accepts only non-empty header names of at most 200 characters. */
 function isMappableHeader(header: string): boolean {
   return header.trim() !== '' && header.length <= MAX_COLUMN_NAME_LENGTH;
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 const IDENTIFIER_LABELS: Record<ActivityStudentIdentifier, string> = {
@@ -94,6 +100,9 @@ export function ImportActivityResultsDialog({
   const [report, setReport] = useState<ActivityImportReport | null>(null);
   // Identifies the latest file selection, so a slower earlier read cannot overwrite its state.
   const selectionRef = useRef(0);
+  const [isDragging, setIsDragging] = useState(false);
+  // Name of the last file that failed validation, shown in the dropzone like on the import page.
+  const [rejectedFileName, setRejectedFileName] = useState<string | null>(null);
 
   async function selectFile(file: File | undefined) {
     const selection = ++selectionRef.current;
@@ -102,16 +111,19 @@ export function ImportActivityResultsDialog({
     setFieldErrors({});
     setStudentColumn('');
     setResultColumn('');
+    setRejectedFileName(null);
     // The previously selected file must not stay available while the new one is checked or read.
     setFileState({ status: 'none' });
     if (!file) {
       return;
     }
     if (!file.name.toLowerCase().endsWith('.csv')) {
+      setRejectedFileName(file.name);
       setFileState({ status: 'error', message: 'Dozwolone są tylko pliki .csv.' });
       return;
     }
     if (file.size > MAX_CSV_SIZE_BYTES) {
+      setRejectedFileName(file.name);
       setFileState({ status: 'error', message: 'Plik CSV jest za duży (maksymalnie 5 MB).' });
       return;
     }
@@ -121,6 +133,7 @@ export function ImportActivityResultsDialog({
       text = await readFileAsUtf8(file);
     } catch {
       if (isCurrent()) {
+        setRejectedFileName(file.name);
         setFileState({
           status: 'error',
           message: 'Nie udało się odczytać pliku. Wybierz plik ponownie.',
@@ -130,6 +143,7 @@ export function ImportActivityResultsDialog({
     }
     if (!isCurrent()) return;
     if (text === null) {
+      setRejectedFileName(file.name);
       setFileState({
         status: 'error',
         message: 'Plik nie jest poprawnym plikiem CSV w kodowaniu UTF-8.',
@@ -138,10 +152,12 @@ export function ImportActivityResultsDialog({
     }
     const result = readCsvHeaders(text);
     if (!result.ok) {
+      setRejectedFileName(file.name);
       setFileState({ status: 'error', message: result.message });
       return;
     }
     if (result.preview.headers.length < 2) {
+      setRejectedFileName(file.name);
       setFileState({
         status: 'error',
         message: 'Plik CSV musi mieć co najmniej dwie kolumny: studenta i wynik.',
@@ -157,6 +173,29 @@ export function ImportActivityResultsDialog({
   function onFileChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = '';
+    void selectFile(file);
+  }
+
+  /** Removes the selected file and resets the column mapping chosen for it. */
+  function clearFile() {
+    if (submitting) return;
+    // A read still in progress must not bring the removed file back.
+    selectionRef.current += 1;
+    setFileState({ status: 'none' });
+    setStudentColumn('');
+    setResultColumn('');
+    setFieldErrors({});
+    setSubmitError(null);
+  }
+
+  function handleDrop(event: DragEvent<HTMLLabelElement>) {
+    event.preventDefault();
+    setIsDragging(false);
+    // Like on the student import page, a drop while the import is running is ignored.
+    if (submitting) return;
+    const file = event.dataTransfer.files[0];
+    // A drop of text or a link has no file. Keep the current selection and column mapping.
+    if (!file) return;
     void selectFile(file);
   }
 
@@ -218,6 +257,16 @@ export function ImportActivityResultsDialog({
   const preview = fileState.status === 'ready' ? fileState.preview : null;
   const duplicates = new Set(preview?.duplicateIndexes ?? []);
   const reading = fileState.status === 'reading';
+  const fileError = fileState.status === 'error';
+  const dropzoneClass = [
+    'activity-import__dropzone',
+    isDragging && 'activity-import__dropzone--active',
+    fileState.status === 'ready' && 'activity-import__dropzone--selected',
+    fileError && 'activity-import__dropzone--error',
+    submitting && 'activity-import__dropzone--disabled',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   function isSelectable(index: number) {
     return !duplicates.has(index) && !!preview && isMappableHeader(preview.headers[index]);
@@ -263,18 +312,93 @@ export function ImportActivityResultsDialog({
             <label className="ui-input__label" htmlFor={`${ids}-file`}>
               Plik CSV z wynikami
             </label>
-            <input
-              id={`${ids}-file`}
-              type="file"
-              accept=".csv,text/csv"
-              disabled={submitting}
-              onChange={onFileChange}
-              aria-describedby={fileState.status === 'error' ? `${ids}-file-error` : undefined}
-              aria-invalid={fileState.status === 'error'}
-            />
-            <span className="ui-input__message">
+            <label
+              htmlFor={`${ids}-file`}
+              className={dropzoneClass}
+              onDragOver={(event) => {
+                event.preventDefault();
+                if (!submitting) setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={handleDrop}
+            >
+              {fileError ? (
+                <>
+                  <FileErrorIcon className="activity-import__drop-icon" />
+                  <span className="activity-import__drop-title">
+                    {rejectedFileName
+                      ? `Nieprawidłowy plik: ${rejectedFileName}`
+                      : 'Nieprawidłowy plik'}
+                  </span>
+                  <span className="activity-import__drop-hint">
+                    {!rejectedFileName
+                      ? 'Wybierz plik CSV, aby kontynuować'
+                      : !rejectedFileName.toLowerCase().endsWith('.csv')
+                        ? 'Wybierz plik z rozszerzeniem .csv'
+                        : fileState.status === 'error' &&
+                            fileState.message === 'Plik CSV jest za duży (maksymalnie 5 MB).'
+                          ? 'Wybierz mniejszy plik (maks. 5 MB)'
+                          : 'Wybierz inny plik CSV'}
+                  </span>
+                </>
+              ) : fileState.status === 'ready' ? (
+                <>
+                  <FileCheckIcon className="activity-import__drop-icon" />
+                  <span className="activity-import__drop-title">Plik gotowy do importu</span>
+                  <span className="activity-import__drop-hint">
+                    {submitting
+                      ? 'Trwa wysyłanie pliku…'
+                      : 'Kliknij lub przeciągnij inny plik, aby go zmienić'}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <UploadIcon className="activity-import__drop-icon" />
+                  <span className="activity-import__drop-title">
+                    Przeciągnij plik CSV tutaj lub kliknij, aby wybrać
+                  </span>
+                  <span className="activity-import__drop-hint">
+                    Obsługiwany format: .csv (UTF-8), maks. 5 MB
+                  </span>
+                </>
+              )}
+              <input
+                id={`${ids}-file`}
+                className="activity-import__input"
+                type="file"
+                accept=".csv,text/csv"
+                disabled={submitting}
+                onChange={onFileChange}
+                aria-describedby={
+                  fileError ? `${ids}-file-hint ${ids}-file-error` : `${ids}-file-hint`
+                }
+                aria-invalid={fileError}
+              />
+            </label>
+            <span className="ui-input__message" id={`${ids}-file-hint`}>
               Pierwszy wiersz pliku to nagłówki kolumn. Separator: przecinek lub średnik.
             </span>
+
+            {fileState.status === 'ready' && (
+              <div className="activity-import__chip">
+                <FileIcon className="activity-import__chip-icon" width={16} height={16} />
+                <span className="activity-import__chip-name">{fileState.file.name}</span>
+                <span className="activity-import__chip-size">
+                  {formatFileSize(fileState.file.size)}
+                </span>
+                {!submitting && (
+                  <button
+                    type="button"
+                    className="activity-import__chip-remove"
+                    onClick={clearFile}
+                    aria-label="Usuń plik"
+                  >
+                    <CloseIcon />
+                  </button>
+                )}
+              </div>
+            )}
+
             {reading && (
               <span className="ui-input__message" role="status">
                 Wczytywanie pliku…
