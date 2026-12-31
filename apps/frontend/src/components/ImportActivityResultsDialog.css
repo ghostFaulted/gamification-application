@@ -146,6 +146,13 @@
   cursor: progress;
 }
 
+/* Keyboard focus stays visible in the selected and error states, whose border and background match :focus-within. */
+.activity-import__dropzone:focus-within,
+.activity-import__dropzone--error:focus-within {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
 .activity-import__drop-icon {
   color: var(--color-brand);
 }

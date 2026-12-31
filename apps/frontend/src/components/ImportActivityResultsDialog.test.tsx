@@ -537,4 +537,45 @@ describe('ImportActivityResultsDialog dropzone (SCRUM-164)', () => {
     expect(await screen.findByText('Wybierz plik CSV.')).toBeTruthy();
     expect(fetchMock.mock.calls.some(([url]) => url === IMPORT_URL)).toBe(false);
   });
+
+  it('keeps the selected CSV and column mapping when dropped data contains no file', async () => {
+    renderDialog();
+    drop(new File(['login,wynik\ns1,5\n'], 'wyniki.csv', { type: 'text/csv' }));
+    await screen.findByLabelText('Kolumna studenta');
+    fireEvent.change(screen.getByLabelText('Kolumna wyniku'), { target: { value: '1' } });
+
+    fireEvent.drop(dropzone(), {
+      dataTransfer: { files: [], types: ['text/plain'], getData: () => 'tekst' },
+    });
+
+    expect(await screen.findByText('Plik gotowy do importu')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Usuń plik' })).toBeTruthy();
+    expect((screen.getByLabelText('Kolumna wyniku') as HTMLSelectElement).value).toBe('1');
+    expect(dropzone().textContent).not.toContain(
+      'Przeciągnij plik CSV tutaj lub kliknij, aby wybrać',
+    );
+  });
+
+  it('shows "Nieprawidłowy plik" in the dropzone when the CSV has only one column', async () => {
+    renderDialog();
+    drop(new File(['login\ns1\n'], 'jedna.csv', { type: 'text/csv' }));
+
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      'Plik CSV musi mieć co najmniej dwie kolumny: studenta i wynik.',
+    );
+    expect(screen.getByText('Nieprawidłowy plik: jedna.csv')).toBeTruthy();
+    expect(screen.getByText('Wybierz inny plik CSV')).toBeTruthy();
+    expect(dropzone().classList.contains('activity-import__dropzone--error')).toBe(true);
+    expect(dropzone().textContent).not.toContain('Wybierz mniejszy plik');
+  });
+
+  it('shows "Nieprawidłowy plik" in the dropzone when import is submitted without a file', async () => {
+    renderDialog();
+    fireEvent.click(screen.getByRole('button', { name: 'Importuj' }));
+
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Wybierz plik CSV.');
+    expect(dropzone().textContent).toContain('Nieprawidłowy plik');
+    expect(dropzone().classList.contains('activity-import__dropzone--error')).toBe(true);
+  });
 });

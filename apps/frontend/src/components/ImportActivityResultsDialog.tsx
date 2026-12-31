@@ -133,6 +133,7 @@ export function ImportActivityResultsDialog({
       text = await readFileAsUtf8(file);
     } catch {
       if (isCurrent()) {
+        setRejectedFileName(file.name);
         setFileState({
           status: 'error',
           message: 'Nie udało się odczytać pliku. Wybierz plik ponownie.',
@@ -142,6 +143,7 @@ export function ImportActivityResultsDialog({
     }
     if (!isCurrent()) return;
     if (text === null) {
+      setRejectedFileName(file.name);
       setFileState({
         status: 'error',
         message: 'Plik nie jest poprawnym plikiem CSV w kodowaniu UTF-8.',
@@ -150,10 +152,12 @@ export function ImportActivityResultsDialog({
     }
     const result = readCsvHeaders(text);
     if (!result.ok) {
+      setRejectedFileName(file.name);
       setFileState({ status: 'error', message: result.message });
       return;
     }
     if (result.preview.headers.length < 2) {
+      setRejectedFileName(file.name);
       setFileState({
         status: 'error',
         message: 'Plik CSV musi mieć co najmniej dwie kolumny: studenta i wynik.',
@@ -189,7 +193,10 @@ export function ImportActivityResultsDialog({
     setIsDragging(false);
     // Like on the student import page, a drop while the import is running is ignored.
     if (submitting) return;
-    void selectFile(event.dataTransfer.files[0]);
+    const file = event.dataTransfer.files[0];
+    // A drop of text or a link has no file. Keep the current selection and column mapping.
+    if (!file) return;
+    void selectFile(file);
   }
 
   async function submit() {
@@ -315,16 +322,23 @@ export function ImportActivityResultsDialog({
               onDragLeave={() => setIsDragging(false)}
               onDrop={handleDrop}
             >
-              {fileError && rejectedFileName ? (
+              {fileError ? (
                 <>
                   <FileErrorIcon className="activity-import__drop-icon" />
                   <span className="activity-import__drop-title">
-                    Nieprawidłowy plik: {rejectedFileName}
+                    {rejectedFileName
+                      ? `Nieprawidłowy plik: ${rejectedFileName}`
+                      : 'Nieprawidłowy plik'}
                   </span>
                   <span className="activity-import__drop-hint">
-                    {rejectedFileName.toLowerCase().endsWith('.csv')
-                      ? 'Wybierz mniejszy plik (maks. 5 MB)'
-                      : 'Wybierz plik z rozszerzeniem .csv'}
+                    {!rejectedFileName
+                      ? 'Wybierz plik CSV, aby kontynuować'
+                      : !rejectedFileName.toLowerCase().endsWith('.csv')
+                        ? 'Wybierz plik z rozszerzeniem .csv'
+                        : fileState.status === 'error' &&
+                            fileState.message === 'Plik CSV jest za duży (maksymalnie 5 MB).'
+                          ? 'Wybierz mniejszy plik (maks. 5 MB)'
+                          : 'Wybierz inny plik CSV'}
                   </span>
                 </>
               ) : fileState.status === 'ready' ? (
