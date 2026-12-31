@@ -361,6 +361,86 @@ describe('Group ranks (e2e)', () => {
       .expect(403);
   });
 
+  it('returns 403 on PATCH and DELETE to another lecturer and to a student', async () => {
+    const created = await request(app.getHttpServer())
+      .post(`/api/groups/${GROUP_ID}/ranks`)
+      .set('Cookie', cookieFor(LECTURER))
+      .send({ name: 'Start', minPoints: 0 })
+      .expect(201);
+    const rankUrl = `/api/groups/${GROUP_ID}/ranks/${created.body.id}`;
+
+    for (const user of [OTHER_LECTURER, STUDENT]) {
+      await request(app.getHttpServer())
+        .patch(rankUrl)
+        .set('Cookie', cookieFor(user))
+        .send({ name: 'Przejęta' })
+        .expect(403);
+      await request(app.getHttpServer()).delete(rankUrl).set('Cookie', cookieFor(user)).expect(403);
+    }
+
+    // The rejected requests must not change or remove the rank.
+    const listed = await request(app.getHttpServer())
+      .get(`/api/groups/${GROUP_ID}/ranks`)
+      .set('Cookie', cookieFor(LECTURER))
+      .expect(200);
+    expect(listed.body).toEqual([expect.objectContaining({ id: created.body.id, name: 'Start' })]);
+  });
+
+  it('returns 409 when PATCH moves a rank to a threshold used by another rank', async () => {
+    await request(app.getHttpServer())
+      .post(`/api/groups/${GROUP_ID}/ranks`)
+      .set('Cookie', cookieFor(LECTURER))
+      .send({ name: 'Start', minPoints: 0 })
+      .expect(201);
+    const adept = await request(app.getHttpServer())
+      .post(`/api/groups/${GROUP_ID}/ranks`)
+      .set('Cookie', cookieFor(LECTURER))
+      .send({ name: 'Adept', minPoints: 20 })
+      .expect(201);
+
+    const conflict = await request(app.getHttpServer())
+      .patch(`/api/groups/${GROUP_ID}/ranks/${adept.body.id}`)
+      .set('Cookie', cookieFor(LECTURER))
+      .send({ minPoints: 0 })
+      .expect(409);
+    expect(conflict.body.message).toBe('Ranga z tym progiem punktowym już istnieje.');
+
+    // Keeping its own threshold is not a conflict.
+    await request(app.getHttpServer())
+      .patch(`/api/groups/${GROUP_ID}/ranks/${adept.body.id}`)
+      .set('Cookie', cookieFor(LECTURER))
+      .send({ minPoints: 20, name: 'Adept II' })
+      .expect(200);
+  });
+
+  it('returns 400 for a negative minPoints on POST and PATCH', async () => {
+    const negative = await request(app.getHttpServer())
+      .post(`/api/groups/${GROUP_ID}/ranks`)
+      .set('Cookie', cookieFor(LECTURER))
+      .send({ name: 'Ujemna', minPoints: -1 })
+      .expect(400);
+    expect(negative.body.message).toBe('minPoints must be greater than or equal to 0');
+
+    const created = await request(app.getHttpServer())
+      .post(`/api/groups/${GROUP_ID}/ranks`)
+      .set('Cookie', cookieFor(LECTURER))
+      .send({ name: 'Start', minPoints: 0 })
+      .expect(201);
+    await request(app.getHttpServer())
+      .patch(`/api/groups/${GROUP_ID}/ranks/${created.body.id}`)
+      .set('Cookie', cookieFor(LECTURER))
+      .send({ minPoints: -0.5 })
+      .expect(400);
+
+    const listed = await request(app.getHttpServer())
+      .get(`/api/groups/${GROUP_ID}/ranks`)
+      .set('Cookie', cookieFor(LECTURER))
+      .expect(200);
+    expect(listed.body).toEqual([
+      expect.objectContaining({ id: created.body.id, name: 'Start', minPoints: 0 }),
+    ]);
+  });
+
   it('returns 400 for invalid payloads and 404 for a missing rank', async () => {
     await request(app.getHttpServer())
       .post(`/api/groups/${GROUP_ID}/ranks`)
