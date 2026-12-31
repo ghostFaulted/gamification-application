@@ -36,6 +36,12 @@ const OTHER_STUDENT: UserSummary = {
   role: 'student',
 };
 const GROUP_ID = '77777777-7777-4777-8777-777777777777';
+/** A student who is not in GROUP_ID, which exists and has two other members. */
+const OUTSIDE_STUDENT: UserSummary = {
+  id: '99999999-9999-4999-8999-999999999999',
+  login: 'student3',
+  role: 'student',
+};
 
 class InMemoryRevokedTokensRepository extends RevokedTokensRepository {
   async revoke(): Promise<void> {}
@@ -316,10 +322,58 @@ describe('Student group progress (e2e)', () => {
     expect(JSON.stringify(res.body)).not.toContain(STUDENT.login);
   });
 
+  it('exposes only the documented fields, without any login or studentId (like the catalog)', async () => {
+    const res = await request(app.getHttpServer())
+      .get(`/api/student/groups/${GROUP_ID}/progress`)
+      .set('Cookie', cookieFor(STUDENT))
+      .expect(200);
+
+    expect(Object.keys(res.body).sort()).toEqual([
+      'currentRank',
+      'leaderboard',
+      'nextRank',
+      'pointsToNextRank',
+      'pointsTotal',
+      'ranks',
+    ]);
+    const rankKeys = ['didacticDescription', 'minPoints', 'name'];
+    expect(Object.keys(res.body.currentRank).sort()).toEqual(rankKeys);
+    expect(Object.keys(res.body.nextRank).sort()).toEqual(rankKeys);
+    for (const rank of res.body.ranks) {
+      expect(Object.keys(rank).sort()).toEqual(rankKeys);
+    }
+    expect(res.body.leaderboard).toHaveLength(2);
+    for (const entry of res.body.leaderboard) {
+      expect(Object.keys(entry).sort()).toEqual([
+        'avatarId',
+        'displayName',
+        'isMe',
+        'pointsTotal',
+        'position',
+        'rankName',
+      ]);
+    }
+    // Neither member's id or login, including the requesting student's own login.
+    const serialized = JSON.stringify(res.body);
+    for (const secret of [STUDENT.id, STUDENT.login, OTHER_STUDENT.id, OTHER_STUDENT.login]) {
+      expect(serialized).not.toContain(secret);
+    }
+    expect(serialized).not.toMatch(/login|studentId/i);
+  });
+
   it('returns 403 when the student is not a member of the group', async () => {
     await request(app.getHttpServer())
       .get('/api/student/groups/88888888-8888-4888-8888-888888888888/progress')
       .set('Cookie', cookieFor(STUDENT))
       .expect(403);
+  });
+
+  it('returns 403 to a student who is not a member of an existing group', async () => {
+    const res = await request(app.getHttpServer())
+      .get(`/api/student/groups/${GROUP_ID}/progress`)
+      .set('Cookie', cookieFor(OUTSIDE_STUDENT))
+      .expect(403);
+    expect(res.body.leaderboard).toBeUndefined();
+    expect(JSON.stringify(res.body)).not.toContain('OlaKot');
   });
 });
